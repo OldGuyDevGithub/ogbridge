@@ -1,0 +1,17 @@
+# ESP-IDF build output
+build/
+
+# Downloaded managed components (restored with: idf.py update-components)
+managed_components/
+
+# Generated sdkconfig – sdkconfig.defaults is the source of truth
+sdkconfig
+sdkconfig.old
+
+# IDE
+.vscode/
+.claude/
+
+# OS
+Thumbs.db
+.DS_Store

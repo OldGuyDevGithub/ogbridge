@@ -1,0 +1,24 @@
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    LED_STATE_SETUP,      /**< Blue slow blink  – AP broadcasting, waiting for config */
+    LED_STATE_CONNECTING, /**< Yellow fast blink – trying to join home WiFi            */
+    LED_STATE_CONNECTED,  /**< Green solid       – WiFi up, Zigbee up, tunnel ready    */
+} led_state_t;
+
+/** Initialise the WS2812B on GPIO8 and start the LED task. */
+void led_status_init(void);
+
+/** Switch to a new steady state pattern. Thread-safe. */
+void led_status_set(led_state_t state);
+
+/** Trigger a one-shot purple flash (Zigbee/UDP activity). Thread-safe. */
+void led_status_flash(void);
+
+#ifdef __cplusplus
+}
+#endif

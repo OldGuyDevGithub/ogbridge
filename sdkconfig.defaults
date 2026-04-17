@@ -1,0 +1,24 @@
+# ── Flash size ────────────────────────────────────────────────────────
+# ESP32-C6 DevKit has 4 MB flash. The default is 2 MB which is too
+# small for the Zigbee + WiFi binary plus partition overhead.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+
+# ── Partition table ───────────────────────────────────────────────────
+# Zigbee stack + WiFi binary is ~1.2 MB; the default 1 MB factory
+# partition is too small.  Custom table gives factory 2 MB.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# ── Zigbee ────────────────────────────────────────────────────────────
+# Enable the Zigbee stack and select coordinator/router role (ZCZR).
+# Without ZB_ENABLED the managed component provides no headers or libs.
+CONFIG_ZB_ENABLED=y
+CONFIG_ZB_ZCZR=y
+
+# ── WiFi + Zigbee coexistence ──────────────────────────────────────────
+# Both use the single 2.4 GHz radio; software coexistence time-shares it.
+CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8

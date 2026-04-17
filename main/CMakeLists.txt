@@ -1,0 +1,28 @@
+idf_component_register(
+    SRCS
+        "main.c"
+        "wifi.c"
+        "webserver.c"
+        "udp_comm.c"
+        "button.c"
+        "zigbee_driver.c"
+        "led_status.c"
+    INCLUDE_DIRS
+        "."
+        "../include"
+    REQUIRES
+        nvs_flash
+        esp_wifi
+        esp_netif
+        esp_event
+        esp_http_server
+        lwip
+        driver
+        esp_timer
+        freertos
+        esp_hw_support
+        spi_flash
+        espressif__esp-zigbee-lib
+        espressif__esp-zboss-lib
+        espressif__led_strip
+)
