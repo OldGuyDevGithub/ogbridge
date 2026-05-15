@@ -23,6 +23,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_coexist.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -65,17 +66,30 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         case WIFI_EVENT_STA_START:
             esp_wifi_connect();
             break;
-        case WIFI_EVENT_STA_DISCONNECTED:
+        case WIFI_EVENT_STA_DISCONNECTED: {
+            wifi_event_sta_disconnected_t *disc = data;
             s_connected = false;
             if (s_retries < MAX_RETRIES) {
                 s_retries++;
-                ESP_LOGW(TAG, "Connect attempt %d/%d failed – retrying...",
-                         s_retries, MAX_RETRIES);
+                ESP_LOGW(TAG, "WiFi disconnected (reason %d) – retry %d/%d",
+                         disc->reason, s_retries, MAX_RETRIES);
+                esp_wifi_connect();
+            } else if (xEventGroupGetBits(s_evg) & BIT_STA_GOT_IP) {
+                /* Connection was established at some point – this is a mid-run
+                 * dropout (interference, AP reboot, etc.).  Reset the counter
+                 * and keep retrying indefinitely rather than giving up. */
+                s_retries = 0;
+                ESP_LOGW(TAG, "WiFi lost (reason %d) – restarting reconnect loop",
+                         disc->reason);
+                led_status_set(LED_STATE_CONNECTING);
                 esp_wifi_connect();
             } else {
+                /* Never got an IP during boot – signal failure so start_sta_mode()
+                 * can fall back to AP setup mode. */
                 xEventGroupSetBits(s_evg, BIT_STA_FAIL);
             }
             break;
+        }
         default:
             break;
         }
@@ -83,6 +97,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         ip_event_got_ip_t *e = data;
         s_retries   = 0;
         s_connected = true;
+        led_status_set(LED_STATE_CONNECTED);
         ESP_LOGI(TAG, "==============================================");
         ESP_LOGI(TAG, "  Connected!  IP : " IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "  Config UI  : http://" IPSTR, IP2STR(&e->ip_info.ip));
@@ -123,6 +138,10 @@ static void start_ap_mode(void)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+    /* Disable 802.11ax (HE) on the AP — some clients fail auth/assoc against
+     * an open HE AP on the ESP32-C6; b/g/n is universally compatible. */
+    ESP_ERROR_CHECK(esp_wifi_set_protocol(WIFI_IF_AP,
+        WIFI_PROTOCOL_11B | WIFI_PROTOCOL_11G | WIFI_PROTOCOL_11N));
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
 
     xEventGroupWaitBits(s_evg, BIT_AP_UP, pdFALSE, pdFALSE,
@@ -160,10 +179,38 @@ static void start_sta_mode(const char *ssid, const char *password)
     strlcpy((char *)cfg.sta.password, password, sizeof(cfg.sta.password));
     cfg.sta.threshold.authmode =
         (strlen(password) > 0) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    /* Disable PMF entirely.  capable=true causes SA-Query procedures when
+     * a deauth frame is received; if the AP ignores SA-Query (common on
+     * WPA2-only APs or buggy WPA3 mixed-mode implementations) the driver
+     * disconnects with reason 209 and enters an unrecoverable reconnect
+     * loop.  WPA2-PSK without PMF is stable and sufficient here. */
+    cfg.sta.pmf_cfg.capable  = false;
+    cfg.sta.pmf_cfg.required = false;
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
+    /* Disable power save so the radio stays in RX continuously.
+     * Required when Zigbee (802.15.4) is co-active: the coexistence
+     * manager would otherwise put WiFi to sleep during Zigbee TX/RX
+     * windows, causing beacon timeouts and WIFI_REASON_BEACON_TIMEOUT
+     * (reason 201) disconnects. */
+    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
+    /* Extend beacon inactive time to 30 s.  CONFIG_ESP_WIFI_BEACON_TIMEOUT
+     * is in beacon intervals (max 60 ≈ 6 s), far too short to survive a
+     * 16-channel Zigbee scan (~8-20 s).  esp_wifi_set_inactive_time() takes
+     * seconds and goes up to 600, so use it at runtime instead. */
+    esp_wifi_set_inactive_time(WIFI_IF_STA, 30);
+    /* Favour WiFi in the coexistence arbiter.  The 802.15.4 MAC layer
+     * handles its own retransmissions, so brief radio preemption by the
+     * WiFi beacon/TX windows is transparent to Zigbee.  Without this,
+     * a busy Zigbee router holds the radio long enough to trigger
+     * WIFI_REASON_BEACON_TIMEOUT (reason 201) disconnects. */
+    esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
+    /* Cap TX power at 13 dBm (internal unit 52).  Default 20 dBm draws
+     * 250-350 mA peak bursts; 13 dBm halves that.  Sufficient for any
+     * device within ~10 m of the router. */
+    esp_wifi_set_max_tx_power(52);
 
     EventBits_t bits = xEventGroupWaitBits(s_evg,
                                            BIT_STA_GOT_IP | BIT_STA_FAIL,

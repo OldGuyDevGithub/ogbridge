@@ -15,11 +15,16 @@
 #include "webserver.h"
 #include "button.h"
 #include "led_status.h"
+#include "log_sink.h"
 
 static const char *TAG = "MAIN";
 
 void app_main(void)
 {
+    /* Install log ring-buffer sink first so every subsequent log line is
+     * captured and streamable via the /logs HTTP endpoint. */
+    log_sink_init();
+
     /* ── Print a very visible banner immediately on boot ── */
     printf("\n\n");
     printf("=========================================\n");

@@ -1,18 +1,24 @@
 /**
  * webserver.c
  *
- * HTTP configuration server.
+ * HTTP configuration server with live log streaming.
  *
  * Routes:
- *   GET  /        – config page with WiFi credentials + peer IP form
- *   POST /save    – persist to NVS, reboot
- *   POST /reset   – wipe NVS, reboot into AP mode
+ *   GET  /        – three-tab UI: Setup + Logging + Firmware
+ *   POST /save    – persist WiFi credentials + peer IP to NVS, reboot
+ *   POST /reset   – wipe NVS, reboot into AP setup mode
+ *   GET  /logs    – plain-text log chunk  (?from=<byte-offset>)
+ *   POST /debug   – toggle debug log level (?en=1 or ?en=0)
+ *   POST /ota     – firmware upload (not yet implemented)
  *
- *   Captive-portal probes (Android / iOS / Windows) are redirected to /
+ *   Captive-portal probes (Android / iOS / Windows) redirect to /
  *   so the "Sign in to network" popup opens automatically.
  */
 
+#define FW_VERSION "zigbridge-0.1"
+
 #include "webserver.h"
+#include "log_sink.h"
 #include "wifi.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
@@ -27,6 +33,8 @@
 #include <ctype.h>
 
 static const char *TAG = "WEBSERVER";
+
+#define LOG_CHUNK_MAX 4096   /* max bytes returned per /logs request */
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                             */
@@ -67,7 +75,7 @@ static void form_get(const char *body, const char *key,
 }
 
 /* ------------------------------------------------------------------ */
-/*  GET /  – configuration page                                         */
+/*  GET /  – two-tab UI (Setup + Logging)                              */
 /* ------------------------------------------------------------------ */
 static esp_err_t get_root(httpd_req_t *req)
 {
@@ -84,7 +92,7 @@ static esp_err_t get_root(httpd_req_t *req)
         nvs_close(nvs_h);
     }
 
-    /* In STA mode show the actual IP (useful for bookmarking) */
+    /* In STA mode show the actual assigned IP */
     if (wifi_get_app_mode() == WIFI_APP_MODE_NORMAL) {
         esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
         if (netif) {
@@ -94,62 +102,217 @@ static esp_err_t get_root(httpd_req_t *req)
         }
     }
 
-    /* Build the full page into a heap buffer */
+    /*
+     * HTML format string – placeholders in order:
+     *   %s  my_ip        (info bar)
+     *   %s  peer_ip      (info bar, or "not set")
+     *   %s  ssid_stored  (SSID input value)
+     *   %s  peer_ip      (peer IP input value)
+     */
     static const char html_fmt[] =
         "<!DOCTYPE html><html lang='en'><head>"
         "<meta charset='UTF-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-        "<title>zigbridge setup</title>"
+        "<title>zigbridge</title>"
         "<style>"
-        "body{font-family:sans-serif;max-width:420px;margin:32px auto;"
-             "padding:0 16px;background:#f5f7fa;color:#222;}"
-        "h1{font-size:1.3rem;border-bottom:2px solid #3b82f6;padding-bottom:6px;}"
-        ".card{background:#fff;border-radius:8px;padding:18px;"
-              "margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.12);}"
-        ".info{font-size:13px;color:#555;margin:0 0 4px;}"
-        ".info b{color:#3b82f6;}"
-        "label{display:block;margin:14px 0 4px;font-weight:600;font-size:14px;}"
+        "body{font-family:sans-serif;max-width:460px;margin:24px auto;padding:0 12px;"
+             "background:#111827;color:#e5e7eb;}"
+        "h1{color:#60a5fa;border-bottom:1px solid #374151;padding-bottom:8px;"
+            "margin-bottom:12px;font-size:1.15em;}"
+        ".info{font-size:13px;color:#9ca3af;margin-bottom:14px;}"
+        ".info b{color:#60a5fa;}"
+        ".tabs{display:flex;border-bottom:1px solid #374151;}"
+        ".tab{padding:8px 20px;background:none;border:none;"
+              "border-bottom:2px solid transparent;"
+              "color:#9ca3af;cursor:pointer;font-size:14px;}"
+        ".tab.on{color:#60a5fa;border-bottom-color:#60a5fa;}"
+        ".pane{background:#1f2937;border-radius:0 8px 8px 8px;padding:16px;display:none;}"
+        ".pane.on{display:block;}"
+        "label{display:block;margin:10px 0 4px;font-size:13px;color:#9ca3af;}"
         "input[type=text],input[type=password]{"
-              "width:100%%;padding:9px 10px;border:1px solid #cbd5e0;"
-              "border-radius:4px;box-sizing:border-box;font-size:15px;}"
-        "input:focus{outline:none;border-color:#3b82f6;"
-                    "box-shadow:0 0 0 3px rgba(59,130,246,.25);}"
-        ".btn{display:block;width:100%%;padding:11px;margin-top:14px;"
-              "border:none;border-radius:5px;font-size:15px;"
-              "cursor:pointer;color:#fff;font-weight:600;}"
-        ".save{background:#3b82f6;}.save:hover{background:#2563eb;}"
-        ".rst{background:#ef4444;margin-top:8px;}.rst:hover{background:#dc2626;}"
-        "p.note{font-size:12px;color:#888;margin:6px 0 0;}"
+            "width:100%%;padding:8px;background:#111827;"
+            "border:1px solid #374151;color:#fff;border-radius:4px;"
+            "font-size:14px;box-sizing:border-box;}"
+        ".btn{padding:9px 14px;border:none;border-radius:4px;font-size:14px;"
+              "cursor:pointer;font-weight:600;}"
+        ".save{background:#3b82f6;color:#fff;width:100%%;margin-top:12px;display:block;}"
+        ".rst{background:#ef4444;color:#fff;width:100%%;margin-top:8px;display:block;}"
+        ".sml{background:#374151;color:#d1d5db;padding:4px 10px;font-size:12px;}"
+        "#term{background:#030712;color:#a3e635;font-family:monospace;font-size:12px;"
+               "padding:10px;height:370px;overflow-y:auto;white-space:pre-wrap;"
+               "word-break:break-all;border-radius:4px;}"
+        ".lbar{display:flex;align-items:center;gap:12px;margin-bottom:8px;font-size:13px;}"
+        ".dot{display:inline-block;width:8px;height:8px;"
+              "border-radius:50%%;background:#374151;}"
+        ".dot.live{background:#22c55e;}"
+        ".dl{color:#9ca3af;display:flex;align-items:center;gap:4px;cursor:pointer;}"
+        ".sw{display:inline-block;width:14px;height:14px;border-radius:50%%;vertical-align:middle}"
+        "@keyframes blink{50%%{opacity:0}}"
+        ".bl{animation:blink 1s step-start infinite}"
+        ".blf{animation:blink .25s step-start infinite}"
         "</style></head><body>"
         "<h1>&#127760; zigbridge</h1>"
-        "<div class='card'>"
-        "<p class='info'>This page: <b>http://%s/</b></p>"  /* my_ip */
-        "<p class='info'>Peer IP stored: <b>%s</b></p>"     /* peer_ip */
+        "<div class='info'>"
+          "Device: <b>%s</b> &nbsp;&#124;&nbsp; Peer ESP: <b>%s</b>"
         "</div>"
-        "<div class='card'>"
-        "<form action='/save' method='post'>"
-        "<label>Home WiFi network name (SSID)</label>"
-        "<input type='text' name='ssid' maxlength='32' required"
-               " placeholder='Your router SSID' value='%s'>"  /* ssid_stored */
-        "<label>Home WiFi password</label>"
-        "<input type='password' name='pass' maxlength='64'"
-               " placeholder='Leave blank to keep saved password'>"
-        "<label>Peer ESP IP address</label>"
-        "<input type='text' name='peer_ip' maxlength='15'"
-               " placeholder='192.168.1.x' value='%s'>"       /* peer_ip again */
-        "<button type='submit' class='btn save'>&#128190;&nbsp;Save &amp; Restart</button>"
-        "</form>"
-        "<p class='note'>The device reboots after saving and connects to your router.</p>"
+        "<div class='tabs'>"
+          "<button class='tab on' onclick='tab(0)'>Setup</button>"
+          "<button class='tab' onclick='tab(1)'>Logging</button>"
+          "<button class='tab' onclick='tab(2)'>Firmware</button>"
+          "<button class='tab' onclick='tab(3)'>LED</button>"
         "</div>"
-        "<div class='card'>"
-        "<form action='/reset' method='post'>"
-        "<button type='submit' class='btn rst'>&#9888;&nbsp;Erase all settings</button>"
-        "</form>"
-        "<p class='note'>Wipes WiFi credentials and peer IP, reboots into setup mode.</p>"
+        /* ── Setup tab ── */
+        "<div id='p0' class='pane on'>"
+          "<form action='/save' method='post'>"
+            "<label>WiFi SSID</label>"
+            "<input type='text' name='ssid' maxlength='32' required"
+                   " value='%s' placeholder='Router SSID'>"
+            "<label>WiFi Password</label>"
+            "<input type='password' name='pass' maxlength='64'"
+                   " placeholder='Leave blank to keep saved'>"
+            "<label>Peer ESP IP</label>"
+            "<input type='text' name='peer_ip' maxlength='15'"
+                   " value='%s' placeholder='192.168.1.x'>"
+            "<button type='submit' class='btn save'>"
+              "&#128190; Save &amp; Restart"
+            "</button>"
+          "</form>"
+          "<form action='/reset' method='post' style='margin-top:8px'"
+                " onsubmit='return confirm(\"Erase all config?\")'>"
+            "<button type='submit' class='btn rst'>"
+              "&#9888; Erase all settings"
+            "</button>"
+          "</form>"
         "</div>"
-        "</body></html>";
+        /* ── Logging tab ── */
+        "<div id='p1' class='pane'>"
+          "<div class='lbar'>"
+            "<span><span class='dot' id='ld'></span> Live</span>"
+            "<label class='dl'>"
+              "<input type='checkbox' id='dbg' onchange='setDbg(this.checked)'>"
+              " Debug"
+            "</label>"
+            "<button class='btn sml' onclick='clearTerm()'>Clear</button>"
+          "</div>"
+          "<div id='term'></div>"
+        "</div>"
+        /* ── Firmware tab ── */
+        "<div id='p2' class='pane'>"
+          "<table style='width:100%%;border-collapse:collapse;font-size:13px;'>"
+            "<tr><td style='color:#9ca3af;padding:6px 0;width:120px'>Version</td>"
+                "<td><b style='color:#60a5fa'>" FW_VERSION "</b></td></tr>"
+            "<tr><td style='color:#9ca3af;padding:6px 0'>Built</td>"
+                "<td>" __DATE__ " " __TIME__ "</td></tr>"
+            "<tr><td style='color:#9ca3af;padding:6px 0'>ESP-IDF</td>"
+                "<td>v5.4</td></tr>"
+          "</table>"
+          "<hr style='border-color:#374151;margin:14px 0'>"
+          "<p style='font-size:13px;color:#9ca3af;margin-bottom:10px'>"
+            "Upload a new <code style='color:#a3e635'>.bin</code> file to flash the device over WiFi."
+          "</p>"
+          "<form action='/ota' method='post' enctype='multipart/form-data'>"
+            "<label>Firmware file</label>"
+            "<input type='file' name='fw' accept='.bin'"
+                   " style='width:100%%;padding:8px;background:#111827;"
+                   "border:1px solid #374151;color:#d1d5db;"
+                   "border-radius:4px;font-size:13px;box-sizing:border-box;'>"
+            "<button type='submit' class='btn save' style='margin-top:12px'>"
+              "&#8593; Upload &amp; Flash"
+            "</button>"
+          "</form>"
+          "<p style='font-size:11px;color:#6b7280;margin-top:8px'>"
+            "OTA update not yet implemented &ndash; upload will have no effect."
+          "</p>"
+        "</div>"
+        /* ── LED Mapping tab ── */
+        "<div id='p3' class='pane'>"
+          "<table style='width:100%%;border-collapse:collapse;font-size:13px;'>"
+            "<thead><tr style='border-bottom:1px solid #374151'>"
+              "<th style='text-align:left;padding:6px 0;color:#9ca3af;width:40px'>LED</th>"
+              "<th style='text-align:left;padding:6px 0;color:#9ca3af;width:140px'>Pattern</th>"
+              "<th style='text-align:left;padding:6px 0;color:#9ca3af'>State</th>"
+            "</tr></thead>"
+            "<tbody>"
+              "<tr style='border-bottom:1px solid #1f2937'>"
+                "<td style='padding:7px 0'><span class='sw bl' style='background:#3b82f6'></span></td>"
+                "<td style='padding:7px 0;color:#9ca3af'>Slow blink &bull; 1&thinsp;Hz</td>"
+                "<td style='padding:7px 0'>AP setup mode &ndash; connect to <code style='color:#a3e635'>zigbridge-XXXXXX</code></td>"
+              "</tr>"
+              "<tr style='border-bottom:1px solid #1f2937'>"
+                "<td style='padding:7px 0'><span class='sw blf' style='background:#eab308'></span></td>"
+                "<td style='padding:7px 0;color:#9ca3af'>Fast blink &bull; 4&thinsp;Hz</td>"
+                "<td style='padding:7px 0'>WiFi connecting</td>"
+              "</tr>"
+              "<tr style='border-bottom:1px solid #1f2937'>"
+                "<td style='padding:7px 0'><span class='sw blf' style='background:#06b6d4'></span></td>"
+                "<td style='padding:7px 0;color:#9ca3af'>Fast blink &bull; 4&thinsp;Hz</td>"
+                "<td style='padding:7px 0'>Zigbee steering scan in progress</td>"
+              "</tr>"
+              "<tr style='border-bottom:1px solid #1f2937'>"
+                "<td style='padding:7px 0'><span class='sw bl' style='background:#ef4444'></span></td>"
+                "<td style='padding:7px 0;color:#9ca3af'>Slow blink &bull; 1&thinsp;Hz</td>"
+                "<td style='padding:7px 0'>Not on Zigbee network &ndash; retrying every 5&thinsp;s</td>"
+              "</tr>"
+              "<tr style='border-bottom:1px solid #1f2937'>"
+                "<td style='padding:7px 0'><span class='sw' style='background:#22c55e'></span></td>"
+                "<td style='padding:7px 0;color:#9ca3af'>Solid</td>"
+                "<td style='padding:7px 0'>WiFi + Zigbee up &ndash; tunnel ready</td>"
+              "</tr>"
+              "<tr>"
+                "<td style='padding:7px 0'><span class='sw' style='background:#a855f7'></span></td>"
+                "<td style='padding:7px 0;color:#9ca3af'>80&thinsp;ms flash</td>"
+                "<td style='padding:7px 0'>Zigbee / UDP frame forwarded</td>"
+              "</tr>"
+            "</tbody>"
+          "</table>"
+          "<hr style='border-color:#374151;margin:14px 0'>"
+          "<p style='font-size:12px;color:#9ca3af;margin:0 0 6px'><b style='color:#e5e7eb'>Button (GPIO 1)</b></p>"
+          "<table style='width:100%%;border-collapse:collapse;font-size:13px;'>"
+            "<tr style='border-bottom:1px solid #1f2937'>"
+              "<td style='color:#9ca3af;padding:6px 0;width:130px'>Hold 5 &ndash; 10&thinsp;s</td>"
+              "<td>Trigger Zigbee network scan</td>"
+            "</tr>"
+            "<tr>"
+              "<td style='color:#9ca3af;padding:6px 0'>&ge;&thinsp;10&thinsp;s</td>"
+              "<td>Factory reset (wipes WiFi + Zigbee)</td>"
+            "</tr>"
+          "</table>"
+        "</div>"
+        "<script>"
+        "var T=document.querySelectorAll('.tab'),"
+            "P=document.querySelectorAll('.pane'),tmr=null,off=0;"
+        "function tab(i){"
+          "T.forEach(function(t,j){t.classList.toggle('on',j==i)});"
+          "P.forEach(function(p,j){p.classList.toggle('on',j==i)});"
+          "if(i==1&&!tmr)sched();"
+        "}"
+        "function sched(){tmr=setTimeout(async function(){await poll();sched();},700);}"
+        "async function poll(){"
+          "try{"
+            "var r=await fetch('/logs?from='+off);"
+            "if(!r.ok){dot(0);return;}"
+            "var txt=await r.text();"
+            "if(!txt.length){dot(0);return;}"
+            "off+=txt.length;"
+            "dot(1);"
+            "var t=document.getElementById('term'),"
+                "d=document.getElementById('dbg').checked;"
+            "txt.split('\\n').forEach(function(l){"
+              "if(!d&&/^D \\(\\d/.test(l))return;"
+              "t.textContent+=l+'\\n';"
+            "});"
+            "t.scrollTop=t.scrollHeight;"
+          "}catch(e){dot(0);}"
+        "}"
+        "function dot(on){"
+          "document.getElementById('ld').className='dot'+(on?' live':'');"
+        "}"
+        "function clearTerm(){document.getElementById('term').textContent='';}"
+        "async function setDbg(en){"
+          "await fetch('/debug?en='+(en?'1':'0'),{method:'POST'});"
+        "}"
+        "</script></body></html>";
 
-    /* four %s placeholders: my_ip, peer_ip (status), ssid_stored, peer_ip (form) */
     size_t buf_size = sizeof(html_fmt) + sizeof(my_ip) + sizeof(ssid_stored)
                       + 2 * sizeof(peer_ip);
     char *page = malloc(buf_size);
@@ -158,8 +321,10 @@ static esp_err_t get_root(httpd_req_t *req)
         return ESP_FAIL;
     }
     snprintf(page, buf_size, html_fmt,
-             my_ip, peer_ip[0] ? peer_ip : "not set",
-             ssid_stored, peer_ip);
+             my_ip,
+             peer_ip[0] ? peer_ip : "not set",
+             ssid_stored,
+             peer_ip);
 
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_send(req, page, HTTPD_RESP_USE_STRLEN);
@@ -219,7 +384,8 @@ static esp_err_t post_save(httpd_req_t *req)
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_sendstr(req,
         "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
-        "<style>body{font-family:sans-serif;text-align:center;padding:60px}</style>"
+        "<style>body{font-family:sans-serif;text-align:center;padding:60px;"
+        "background:#111827;color:#e5e7eb}</style>"
         "</head><body>"
         "<h2>&#10003; Saved – rebooting&hellip;</h2>"
         "<p>The device will now connect to your WiFi network.</p>"
@@ -246,7 +412,8 @@ static esp_err_t post_reset(httpd_req_t *req)
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_sendstr(req,
         "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
-        "<style>body{font-family:sans-serif;text-align:center;padding:60px}</style>"
+        "<style>body{font-family:sans-serif;text-align:center;padding:60px;"
+        "background:#111827;color:#e5e7eb}</style>"
         "</head><body>"
         "<h2>&#9888; Settings erased – rebooting into setup mode&hellip;</h2>"
         "</body></html>");
@@ -257,13 +424,77 @@ static esp_err_t post_reset(httpd_req_t *req)
 }
 
 /* ------------------------------------------------------------------ */
+/*  POST /ota  – firmware upload placeholder (not yet implemented)     */
+/* ------------------------------------------------------------------ */
+static esp_err_t post_ota(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    httpd_resp_sendstr(req,
+        "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
+        "<style>body{font-family:sans-serif;text-align:center;padding:60px;"
+        "background:#111827;color:#e5e7eb}</style>"
+        "</head><body>"
+        "<h2>&#9888; OTA not yet implemented</h2>"
+        "<p>Firmware upload will be enabled in a future release.</p>"
+        "<p><a href='/' style='color:#60a5fa'>&#8592; Back</a></p>"
+        "</body></html>");
+    return ESP_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/*  GET /logs  – stream buffered log output to browser                 */
+/* ------------------------------------------------------------------ */
+static esp_err_t get_logs(httpd_req_t *req)
+{
+    /* Parse ?from=N  (byte offset the client has already seen) */
+    size_t from = 0;
+    char   query[32] = { 0 };
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        char val[16] = { 0 };
+        if (httpd_query_key_value(query, "from", val, sizeof(val)) == ESP_OK)
+            from = (size_t)strtoul(val, NULL, 10);
+    }
+
+    char *buf = malloc(LOG_CHUNK_MAX);
+    if (!buf) {
+        httpd_resp_send_500(req);
+        return ESP_FAIL;
+    }
+    size_t n = log_sink_read(from, buf, LOG_CHUNK_MAX);
+
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_send(req, buf, (ssize_t)n);
+    free(buf);
+    return ESP_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/*  POST /debug  – toggle debug-level logging (?en=1 or ?en=0)        */
+/* ------------------------------------------------------------------ */
+static esp_err_t post_debug(httpd_req_t *req)
+{
+    char query[16] = { 0 };
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        char val[4] = { 0 };
+        if (httpd_query_key_value(query, "en", val, sizeof(val)) == ESP_OK)
+            log_sink_set_debug(val[0] == '1');
+    }
+    httpd_resp_set_type(req, "text/plain");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    httpd_resp_sendstr(req, log_sink_debug_enabled() ? "1" : "0");
+    return ESP_OK;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Public API                                                          */
 /* ------------------------------------------------------------------ */
 void start_webserver(void)
 {
-    httpd_config_t cfg    = HTTPD_DEFAULT_CONFIG();
-    cfg.max_uri_handlers  = 12;
-    cfg.lru_purge_enable  = true;
+    httpd_config_t cfg   = HTTPD_DEFAULT_CONFIG();
+    cfg.max_uri_handlers = 14;
+    cfg.lru_purge_enable = true;
 
     httpd_handle_t server = NULL;
     if (httpd_start(&server, &cfg) != ESP_OK) {
@@ -271,22 +502,26 @@ void start_webserver(void)
         return;
     }
 
-    /* Main config page */
-    httpd_uri_t u_root  = { .uri = "/",      .method = HTTP_GET,  .handler = get_root     };
-    httpd_uri_t u_save  = { .uri = "/save",  .method = HTTP_POST, .handler = post_save    };
-    httpd_uri_t u_reset = { .uri = "/reset", .method = HTTP_POST, .handler = post_reset   };
+    httpd_uri_t u_root  = { .uri = "/",      .method = HTTP_GET,  .handler = get_root   };
+    httpd_uri_t u_save  = { .uri = "/save",  .method = HTTP_POST, .handler = post_save  };
+    httpd_uri_t u_reset = { .uri = "/reset", .method = HTTP_POST, .handler = post_reset };
+    httpd_uri_t u_logs  = { .uri = "/logs",  .method = HTTP_GET,  .handler = get_logs   };
+    httpd_uri_t u_debug = { .uri = "/debug", .method = HTTP_POST, .handler = post_debug };
+    httpd_uri_t u_ota   = { .uri = "/ota",   .method = HTTP_POST, .handler = post_ota   };
 
-    /* Captive-portal probes – Android, iOS, Windows all use different URLs */
-    httpd_uri_t u_gen204    = { .uri = "/generate_204",          .method = HTTP_GET, .handler = redirect_root };
-    httpd_uri_t u_ncsi      = { .uri = "/ncsi.txt",              .method = HTTP_GET, .handler = redirect_root };
-    httpd_uri_t u_conn      = { .uri = "/connecttest.txt",       .method = HTTP_GET, .handler = redirect_root };
-    httpd_uri_t u_hotspot   = { .uri = "/hotspot-detect.html",   .method = HTTP_GET, .handler = redirect_root };
-    httpd_uri_t u_success   = { .uri = "/success.txt",           .method = HTTP_GET, .handler = redirect_root };
-    httpd_uri_t u_redirect  = { .uri = "/redirect",              .method = HTTP_GET, .handler = redirect_root };
+    httpd_uri_t u_gen204   = { .uri = "/generate_204",        .method = HTTP_GET, .handler = redirect_root };
+    httpd_uri_t u_ncsi     = { .uri = "/ncsi.txt",            .method = HTTP_GET, .handler = redirect_root };
+    httpd_uri_t u_conn     = { .uri = "/connecttest.txt",     .method = HTTP_GET, .handler = redirect_root };
+    httpd_uri_t u_hotspot  = { .uri = "/hotspot-detect.html", .method = HTTP_GET, .handler = redirect_root };
+    httpd_uri_t u_success  = { .uri = "/success.txt",         .method = HTTP_GET, .handler = redirect_root };
+    httpd_uri_t u_redirect = { .uri = "/redirect",            .method = HTTP_GET, .handler = redirect_root };
 
     httpd_register_uri_handler(server, &u_root);
     httpd_register_uri_handler(server, &u_save);
     httpd_register_uri_handler(server, &u_reset);
+    httpd_register_uri_handler(server, &u_logs);
+    httpd_register_uri_handler(server, &u_debug);
+    httpd_register_uri_handler(server, &u_ota);
     httpd_register_uri_handler(server, &u_gen204);
     httpd_register_uri_handler(server, &u_ncsi);
     httpd_register_uri_handler(server, &u_conn);

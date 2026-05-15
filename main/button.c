@@ -105,7 +105,7 @@ static void button_task(void *pv)
 void button_init(void)
 {
     /* Start handler task first so the handle is valid before the ISR fires */
-    xTaskCreate(button_task, "btn_task", 2048, NULL, 3, &s_btn_task_handle);
+    xTaskCreate(button_task, "btn_task", 4096, NULL, 3, &s_btn_task_handle);
 
     gpio_config_t io = {
         .pin_bit_mask = (1ULL << BUTTON_GPIO),

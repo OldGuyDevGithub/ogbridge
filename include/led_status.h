@@ -5,9 +5,11 @@ extern "C" {
 #endif
 
 typedef enum {
-    LED_STATE_SETUP,      /**< Blue slow blink  – AP broadcasting, waiting for config */
-    LED_STATE_CONNECTING, /**< Yellow fast blink – trying to join home WiFi            */
-    LED_STATE_CONNECTED,  /**< Green solid       – WiFi up, Zigbee up, tunnel ready    */
+    LED_STATE_SETUP,           /**< Blue slow blink  – AP broadcasting, waiting for config   */
+    LED_STATE_CONNECTING,      /**< Yellow fast blink – trying to join home WiFi              */
+    LED_STATE_CONNECTED,       /**< Green solid       – WiFi + Zigbee up, tunnel ready        */
+    LED_STATE_ZB_SCANNING,     /**< Cyan fast blink   – Zigbee steering scan in progress      */
+    LED_STATE_ZB_DISCONNECTED, /**< Red slow blink    – not on Zigbee network, retrying       */
 } led_state_t;
 
 /** Initialise the WS2812B on GPIO8 and start the LED task. */

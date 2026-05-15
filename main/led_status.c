@@ -83,6 +83,20 @@ static void led_task(void *pv)
             set_rgb(0, DIM, 0);
             vTaskDelay(pdMS_TO_TICKS(200));
             break;
+
+        case LED_STATE_ZB_SCANNING:
+            /* Cyan (G+B), 4 Hz – actively scanning for Zigbee network */
+            toggle ? set_rgb(0, DIM, DIM) : led_off();
+            toggle = !toggle;
+            vTaskDelay(pdMS_TO_TICKS(125));
+            break;
+
+        case LED_STATE_ZB_DISCONNECTED:
+            /* Red, 1 Hz – not on Zigbee network, waiting to retry */
+            toggle ? set_rgb(DIM, 0, 0) : led_off();
+            toggle = !toggle;
+            vTaskDelay(pdMS_TO_TICKS(500));
+            break;
         }
     }
 }

@@ -22,3 +22,21 @@ CONFIG_ZB_ZCZR=y
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
+
+# Beacon timeout: default 6 s is too short when Zigbee join/scan owns the
+# radio for 10-20 s.  30 s lets us survive a full 16-channel steering scan
+# without triggering WIFI_REASON_BEACON_TIMEOUT (reason 201) disconnects.
+CONFIG_ESP_WIFI_BEACON_TIMEOUT=60
+
+# Coexistence: give WiFi beacon reception higher priority over 802.15.4.
+# Without this the Zigbee join channel-scan starves WiFi of beacon slots.
+CONFIG_ESP_COEX_WIFI_DEFAULT_PRIORITY=0
+
+# ── lwIP sockets and buffers ───────────────────────────────────────────
+# Default socket count is 10. HTTP server + UDP socket + polling browser
+# tab consume sockets quickly; 16 gives comfortable headroom.
+CONFIG_LWIP_MAX_SOCKETS=16
+# Default pbuf pool is 16 × 1700 B ≈ 27 KB.  With WiFi/Zigbee coexist
+# and our extra UDP TX path the pool exhausts under light Zigbee traffic
+# (errno 12 / ENOMEM from sendto).  24 entries keeps enough headroom.
+CONFIG_LWIP_PBUF_POOL_SIZE=24

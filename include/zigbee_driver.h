@@ -50,6 +50,34 @@ void zigbee_inject_frame(uint16_t src_addr, uint8_t  src_ep,
                          uint8_t  cmd_id,   uint8_t  direction,
                          const uint8_t *payload, uint16_t len);
 
+/**
+ * Called when a raw Zigbee NWK frame is captured that should be forwarded
+ * to the peer ESP.  Fired from the Zigbee task; callback must return fast.
+ *
+ * @param nwk_payload  Bytes starting at NWK Frame Control (FC byte)
+ * @param nwk_len      Length of nwk_payload in bytes
+ * @param nwk_dst      NWK destination address (for routing on peer)
+ * @param nwk_src      NWK source address (for dedup)
+ * @param nwk_seq      NWK sequence number (for dedup)
+ */
+typedef void (*zigbee_raw_tunnel_cb_t)(const uint8_t *nwk_payload, uint16_t nwk_len,
+                                        uint16_t nwk_dst, uint16_t nwk_src,
+                                        uint8_t nwk_seq);
+
+/** Register the callback for raw NWK frame forwarding (called by udp_comm). */
+void zigbee_set_raw_tunnel_callback(zigbee_raw_tunnel_cb_t cb);
+
+/**
+ * Thread-safe: enqueue a raw NWK frame received from the peer ESP for
+ * retransmission on the local radio.  Safe to call from any FreeRTOS task.
+ *
+ * @param nwk_payload  Bytes starting at NWK Frame Control
+ * @param nwk_len      Length in bytes
+ * @param nwk_dst      NWK destination (determines MAC broadcast vs unicast)
+ */
+void zigbee_inject_raw_frame(const uint8_t *nwk_payload, uint16_t nwk_len,
+                              uint16_t nwk_dst);
+
 #ifdef __cplusplus
 }
 #endif
