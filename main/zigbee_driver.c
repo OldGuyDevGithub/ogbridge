@@ -137,6 +137,11 @@ static void log_audible_networks(void)
     if (err != EZB_ERR_NONE) ESP_LOGW(TAG, "Diagnostic scan failed (%d)", (int)err);
 }
 
+/* "0x00158d..." as Zigbee2MQTT shows it; the stack stores it LSB first. */
+#define IEEE_FMT      "0x%02x%02x%02x%02x%02x%02x%02x%02x"
+#define IEEE_ARG(a)   (a).u8[7], (a).u8[6], (a).u8[5], (a).u8[4], \
+                      (a).u8[3], (a).u8[2], (a).u8[1], (a).u8[0]
+
 static bool zb_signal_handler(const ezb_app_signal_t *app_signal)
 {
     ezb_app_signal_type_t sig = ezb_app_signal_get_type(app_signal);
@@ -195,6 +200,36 @@ static bool zb_signal_handler(const ezb_app_signal_t *app_signal)
         led_status_set(LED_STATE_ZB_DISCONNECTED);
         schedule_retry();
         break;
+
+    /* Signals about other devices: which one, and what went wrong. */
+    case EZB_ZDO_SIGNAL_DEVICE_ANNCE: {
+        const ezb_zdo_signal_device_annce_params_t *p = ezb_app_signal_get_params(app_signal);
+        ESP_LOGI(TAG, "Device " IEEE_FMT " announced as 0x%04x (%s)",
+                 IEEE_ARG(p->device_addr), p->short_addr,
+                 (p->capability & 0x08) ? "always listening" : "sleepy");
+        break;
+    }
+
+    case EZB_ZDO_SIGNAL_LEAVE_INDICATION: {
+        const ezb_zdo_signal_leave_indication_params_t *p = ezb_app_signal_get_params(app_signal);
+        ESP_LOGI(TAG, "Device " IEEE_FMT " (0x%04x) leaves, type %d",
+                 IEEE_ARG(p->device_addr), p->short_addr, (int)p->leave_type);
+        break;
+    }
+
+    case EZB_NWK_SIGNAL_PERMIT_JOIN_STATUS: {
+        const ezb_nwk_signal_permit_join_status_params_t *p = ezb_app_signal_get_params(app_signal);
+        ESP_LOGI(TAG, "Joining %s (%u s)", p->duration ? "open" : "closed", p->duration);
+        break;
+    }
+
+    case EZB_NWK_SIGNAL_NETWORK_STATUS: {
+        const ezb_nwk_signal_network_status_params_t *p = ezb_app_signal_get_params(app_signal);
+        ESP_LOGD(TAG, "Network status 0x%02x for 0x%04x%s", p->status, p->network_addr,
+                 p->status == EZB_NWK_NETWORK_STATUS_INDIRECT_TRANSACTION_EXPIRY
+                     ? " (sleepy child did not fetch its message)" : "");
+        break;
+    }
 
     default:
         ESP_LOGD(TAG, "Signal %s (0x%02x)", ezb_app_signal_to_string(sig), sig);
