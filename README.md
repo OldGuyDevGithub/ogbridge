@@ -17,6 +17,8 @@ Zigbee device ──► ESP32-C6 (zigbridge B) ══UDP/WiFi══ ESP32-C6 (zi
 | Momentary push button | Between GPIO1 and GND – no resistor needed (internal pull-up) |
 | WS2812B RGB LED | On GPIO8 (built into most ESP32-C6 DevKit boards) |
 
+A printable snap case is in [case/](case/README.md).
+
 ---
 
 ## Features
