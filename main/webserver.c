@@ -10,6 +10,7 @@
  *   GET  /logs    – plain-text log chunk  (?from=<byte-offset>)
  *   POST /debug   – toggle debug log level (?en=1 or ?en=0)
  *   POST /ota     – firmware upload (not yet implemented)
+ *   GET  /status  – one-line Zigbee + virtual link status (polled by the UI)
  *
  *   Captive-portal probes (Android / iOS / Windows) redirect to /
  *   so the "Sign in to network" popup opens automatically.
@@ -20,7 +21,10 @@
 #include "webserver.h"
 #include "log_sink.h"
 #include "wifi.h"
+#include "zigbee_driver.h"
+#include "zb_vlink.h"
 #include "esp_http_server.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "nvs.h"
@@ -108,6 +112,7 @@ static esp_err_t get_root(httpd_req_t *req)
      *   %s  peer_ip      (info bar, or "not set")
      *   %s  ssid_stored  (SSID input value)
      *   %s  peer_ip      (peer IP input value)
+     *   %s  IDF version  (firmware tab)
      */
     static const char html_fmt[] =
         "<!DOCTYPE html><html lang='en'><head>"
@@ -154,6 +159,7 @@ static esp_err_t get_root(httpd_req_t *req)
         "<h1>&#127760; zigbridge</h1>"
         "<div class='info'>"
           "Device: <b>%s</b> &nbsp;&#124;&nbsp; Peer ESP: <b>%s</b>"
+          "<br><span id='st'>&hellip;</span>"
         "</div>"
         "<div class='tabs'>"
           "<button class='tab on' onclick='tab(0)'>Setup</button>"
@@ -204,7 +210,7 @@ static esp_err_t get_root(httpd_req_t *req)
             "<tr><td style='color:#9ca3af;padding:6px 0'>Built</td>"
                 "<td>" __DATE__ " " __TIME__ "</td></tr>"
             "<tr><td style='color:#9ca3af;padding:6px 0'>ESP-IDF</td>"
-                "<td>v5.4</td></tr>"
+                "<td>%s</td></tr>"
           "</table>"
           "<hr style='border-color:#374151;margin:14px 0'>"
           "<p style='font-size:13px;color:#9ca3af;margin-bottom:10px'>"
@@ -270,7 +276,7 @@ static esp_err_t get_root(httpd_req_t *req)
           "<table style='width:100%%;border-collapse:collapse;font-size:13px;'>"
             "<tr style='border-bottom:1px solid #1f2937'>"
               "<td style='color:#9ca3af;padding:6px 0;width:130px'>Hold 5 &ndash; 10&thinsp;s</td>"
-              "<td>Trigger Zigbee network scan</td>"
+              "<td>Join network / open it for joining (180&thinsp;s)</td>"
             "</tr>"
             "<tr>"
               "<td style='color:#9ca3af;padding:6px 0'>&ge;&thinsp;10&thinsp;s</td>"
@@ -307,6 +313,12 @@ static esp_err_t get_root(httpd_req_t *req)
         "function dot(on){"
           "document.getElementById('ld').className='dot'+(on?' live':'');"
         "}"
+        "async function st(){"
+          "try{var r=await fetch('/status');"
+          "if(r.ok)document.getElementById('st').textContent=await r.text();}catch(e){}"
+          "setTimeout(st,3000);"
+        "}"
+        "st();"
         "function clearTerm(){document.getElementById('term').textContent='';}"
         "async function setDbg(en){"
           "await fetch('/debug?en='+(en?'1':'0'),{method:'POST'});"
@@ -314,7 +326,7 @@ static esp_err_t get_root(httpd_req_t *req)
         "</script></body></html>";
 
     size_t buf_size = sizeof(html_fmt) + sizeof(my_ip) + sizeof(ssid_stored)
-                      + 2 * sizeof(peer_ip);
+                      + 2 * sizeof(peer_ip) + 32;
     char *page = malloc(buf_size);
     if (!page) {
         httpd_resp_send_500(req);
@@ -324,7 +336,8 @@ static esp_err_t get_root(httpd_req_t *req)
              my_ip,
              peer_ip[0] ? peer_ip : "not set",
              ssid_stored,
-             peer_ip);
+             peer_ip,
+             esp_get_idf_version());
 
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_send(req, page, HTTPD_RESP_USE_STRLEN);
@@ -471,6 +484,41 @@ static esp_err_t get_logs(httpd_req_t *req)
 }
 
 /* ------------------------------------------------------------------ */
+/*  GET /status  – Zigbee + virtual link state as one line of text      */
+/* ------------------------------------------------------------------ */
+static esp_err_t get_status(httpd_req_t *req)
+{
+    char line[200];
+    zigbee_status_t  zb;
+    zb_vlink_stats_t vs;
+    uint16_t         peer = 0xFFFE;
+    bool             peer_known = zb_vlink_get_peer(&peer);
+    zb_vlink_get_stats(&vs);
+
+    int n;
+    if (!zigbee_get_status(&zb)) {
+        n = snprintf(line, sizeof(line), "Zigbee: starting");
+    } else if (!zb.joined) {
+        n = snprintf(line, sizeof(line), "Zigbee: not joined");
+    } else {
+        n = snprintf(line, sizeof(line), "Zigbee: 0x%04x PAN 0x%04x ch %u",
+                     zb.short_addr, zb.pan_id, zb.channel);
+    }
+    snprintf(line + n, sizeof(line) - n,
+             " | Link: %s, peer %s%04x | tx %lu/%lu bc, rx %lu, drop %lu, fail %lu",
+             zb_vlink_is_link_up() ? "UP" : "down",
+             peer_known ? "0x" : "?", peer_known ? peer : 0,
+             (unsigned long)vs.tx_unicast, (unsigned long)vs.tx_broadcast,
+             (unsigned long)vs.rx_injected, (unsigned long)vs.rx_dropped,
+             (unsigned long)(vs.tx_fail + vs.tx_queue_full));
+
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    return httpd_resp_sendstr(req, line);
+}
+
+/* ------------------------------------------------------------------ */
 /*  POST /debug  – toggle debug-level logging (?en=1 or ?en=0)        */
 /* ------------------------------------------------------------------ */
 static esp_err_t post_debug(httpd_req_t *req)
@@ -508,6 +556,7 @@ void start_webserver(void)
     httpd_uri_t u_logs  = { .uri = "/logs",  .method = HTTP_GET,  .handler = get_logs   };
     httpd_uri_t u_debug = { .uri = "/debug", .method = HTTP_POST, .handler = post_debug };
     httpd_uri_t u_ota   = { .uri = "/ota",   .method = HTTP_POST, .handler = post_ota   };
+    httpd_uri_t u_stat  = { .uri = "/status", .method = HTTP_GET, .handler = get_status };
 
     httpd_uri_t u_gen204   = { .uri = "/generate_204",        .method = HTTP_GET, .handler = redirect_root };
     httpd_uri_t u_ncsi     = { .uri = "/ncsi.txt",            .method = HTTP_GET, .handler = redirect_root };
@@ -522,6 +571,7 @@ void start_webserver(void)
     httpd_register_uri_handler(server, &u_logs);
     httpd_register_uri_handler(server, &u_debug);
     httpd_register_uri_handler(server, &u_ota);
+    httpd_register_uri_handler(server, &u_stat);
     httpd_register_uri_handler(server, &u_gen204);
     httpd_register_uri_handler(server, &u_ncsi);
     httpd_register_uri_handler(server, &u_conn);

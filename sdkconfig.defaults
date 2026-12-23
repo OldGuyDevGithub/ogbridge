@@ -5,38 +5,34 @@ CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
 
 # ── Partition table ───────────────────────────────────────────────────
-# Zigbee stack + WiFi binary is ~1.2 MB; the default 1 MB factory
-# partition is too small.  Custom table gives factory 2 MB.
+# Custom table: 2 MB factory app + zb_nvs partition for the Zigbee stack.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
 
-# ── Zigbee ────────────────────────────────────────────────────────────
-# Enable the Zigbee stack and select coordinator/router role (ZCZR).
-# Without ZB_ENABLED the managed component provides no headers or libs.
+# ── Zigbee (esp-zigbee-lib 2.x) ───────────────────────────────────────
+# Router-capable build with the native 802.15.4 radio.  The 1.x
+# compatibility API (CONFIG_ZB_SDK_1xx) is deliberately NOT enabled.
 CONFIG_ZB_ENABLED=y
 CONFIG_ZB_ZCZR=y
+CONFIG_ZB_RADIO_NATIVE=y
+# esp_zigbee_platform_init() registers an eventfd for the main loop.
+CONFIG_VFS_SUPPORT_SELECT=y
 
 # ── WiFi + Zigbee coexistence ──────────────────────────────────────────
 # Both use the single 2.4 GHz radio; software coexistence time-shares it.
+# (The WiFi beacon inactive time is raised at runtime in wifi.c, and WiFi is
+# preferred via esp_coex_preference_set().)
 CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
-CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
-CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
 
-# Beacon timeout: default 6 s is too short when Zigbee join/scan owns the
-# radio for 10-20 s.  30 s lets us survive a full 16-channel steering scan
-# without triggering WIFI_REASON_BEACON_TIMEOUT (reason 201) disconnects.
-CONFIG_ESP_WIFI_BEACON_TIMEOUT=60
+# ── Logging ───────────────────────────────────────────────────────────
+# Compile DEBUG logs in (default stays INFO) so the web UI "Debug" switch
+# can enable them at runtime via esp_log_level_set().
+CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
 
-# Coexistence: give WiFi beacon reception higher priority over 802.15.4.
-# Without this the Zigbee join channel-scan starves WiFi of beacon slots.
-CONFIG_ESP_COEX_WIFI_DEFAULT_PRIORITY=0
-
-# ── lwIP sockets and buffers ───────────────────────────────────────────
+# ── lwIP ──────────────────────────────────────────────────────────────
 # Default socket count is 10. HTTP server + UDP socket + polling browser
 # tab consume sockets quickly; 16 gives comfortable headroom.
 CONFIG_LWIP_MAX_SOCKETS=16
-# Default pbuf pool is 16 × 1700 B ≈ 27 KB.  With WiFi/Zigbee coexist
-# and our extra UDP TX path the pool exhausts under light Zigbee traffic
-# (errno 12 / ENOMEM from sendto).  24 entries keeps enough headroom.
-CONFIG_LWIP_PBUF_POOL_SIZE=24

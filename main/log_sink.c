@@ -121,6 +121,7 @@ void log_sink_set_debug(bool enable)
     s_debug = enable;
     esp_log_level_set("UDP",    enable ? ESP_LOG_DEBUG : ESP_LOG_INFO);
     esp_log_level_set("ZIGBEE", enable ? ESP_LOG_DEBUG : ESP_LOG_INFO);
+    esp_log_level_set("VLINK",  enable ? ESP_LOG_DEBUG : ESP_LOG_INFO);
 }
 
 bool log_sink_debug_enabled(void)

@@ -5,11 +5,11 @@ extern "C" {
 #endif
 
 /**
- * Configure GPIO1 as an input with interrupt on both edges.
+ * Configure GPIO1 (button or wire to GND) and start the polling task.
  *
- * Press behaviour:
- *   < 3 s  – opens the Zigbee network for device joins (180 s)
- *   >= 3 s – wipes the NVS configuration and reboots into AP setup mode
+ * Press behaviour, on release:
+ *   5 s – 10 s – joins the Zigbee network, or opens it for joining (180 s)
+ *   >= 10 s    – wipes the configuration and reboots into AP setup mode
  */
 void button_init(void);
 

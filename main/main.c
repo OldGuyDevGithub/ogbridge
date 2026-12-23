@@ -9,6 +9,11 @@
 #include "esp_log.h"
 #include "esp_chip_info.h"
 #include "esp_flash.h"
+#include "esp_system.h"
+#include "hal/wdt_hal.h"
+#include "soc/rtc.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "wifi.h"
 #include "zigbee_driver.h"
 #include "udp_comm.h"
@@ -19,8 +24,35 @@
 
 static const char *TAG = "MAIN";
 
+/* The USB-Serial-JTAG reset (idf.py flash / monitor) leaves the 2.4 GHz
+ * receiver deaf on our ESP32-C6 boards: scans find nothing and clients cannot
+ * join the setup AP.  A full system reset clears it, so do one via the RTC
+ * watchdog.  The next boot reports a watchdog reset, so this cannot loop. */
+static void full_reset_after_usb_reset(void)
+{
+    if (esp_reset_reason() != ESP_RST_USB) return;
+
+    ESP_LOGW(TAG, "USB reset detected – doing a full reset so the radio works");
+    vTaskDelay(pdMS_TO_TICKS(50));       /* let the log line out */
+
+    wdt_hal_context_t rwdt = RWDT_HAL_CONTEXT_DEFAULT();
+    wdt_hal_init(&rwdt, WDT_RWDT, 0, false);
+    wdt_hal_write_protect_disable(&rwdt);
+    wdt_hal_config_stage(&rwdt, WDT_STAGE0, rtc_clk_slow_freq_get_hz() / 10,
+                         WDT_STAGE_ACTION_RESET_RTC);
+    wdt_hal_enable(&rwdt);
+    wdt_hal_write_protect_enable(&rwdt);
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    ESP_LOGE(TAG, "Full reset did not happen - booting on, unplug USB if WiFi fails");
+    wdt_hal_write_protect_disable(&rwdt);
+    wdt_hal_disable(&rwdt);
+    wdt_hal_write_protect_enable(&rwdt);
+}
+
 void app_main(void)
 {
+    full_reset_after_usb_reset();
+
     /* Install log ring-buffer sink first so every subsequent log line is
      * captured and streamable via the /logs HTTP endpoint. */
     log_sink_init();
@@ -69,10 +101,17 @@ void app_main(void)
     ESP_LOGI(TAG, "[4/6] WiFi OK (mode=%s)",
              wifi_get_app_mode() == WIFI_APP_MODE_SETUP ? "AP-SETUP" : "STA");
 
-    /* ── Step 5: Zigbee ── */
-    ESP_LOGI(TAG, "[5/6] Zigbee init...");
-    zigbee_init();
-    ESP_LOGI(TAG, "[5/6] Zigbee task started (press button 5 s to join network)");
+    /* ── Step 5: Zigbee ──
+     * Not in setup mode: the bridge does nothing without WiFi config, and
+     * this leaves the shared 2.4 GHz radio to the setup AP.  Zigbee starts
+     * after the config reboot. */
+    if (wifi_get_app_mode() == WIFI_APP_MODE_NORMAL) {
+        ESP_LOGI(TAG, "[5/6] Zigbee init...");
+        zigbee_init();
+        ESP_LOGI(TAG, "[5/6] Zigbee task started (press button 5 s to join network)");
+    } else {
+        ESP_LOGI(TAG, "[5/6] Zigbee skipped in setup mode");
+    }
 
     /* ── Step 6: Services ── */
     ESP_LOGI(TAG, "[6/6] Starting webserver, UDP tunnel, button...");
@@ -91,7 +130,7 @@ void app_main(void)
     } else {
         ESP_LOGI(TAG, "  LED green solid  = WiFi connected");
         ESP_LOGI(TAG, "  LED purple flash = Zigbee frame forwarded");
+        ESP_LOGI(TAG, "  Button 5 s  = join Zigbee network");
     }
-    ESP_LOGI(TAG, "  Button 5 s  = join Zigbee network");
     ESP_LOGI(TAG, "  Button 10 s = factory reset");
 }

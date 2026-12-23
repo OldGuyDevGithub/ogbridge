@@ -3,7 +3,7 @@
  *
  * Boot logic:
  *   No NVS config      → AP mode "zigbridge-XXXXXX" (open, 192.168.4.1)
- *   NVS has config     → STA mode; tries 3 times, falls back to AP on failure
+ *   NVS has config     → STA mode; tries 10 times, falls back to AP on failure
  *   STA connected      → webserver stays running on the STA IP
  *
  * Key design points:
@@ -34,7 +34,8 @@ static const char *TAG = "WiFi";
 #define BIT_AP_UP       BIT0
 #define BIT_STA_GOT_IP  BIT1
 #define BIT_STA_FAIL    BIT2
-#define MAX_RETRIES     3       /* fall back to AP after 3 failed attempts */
+#define MAX_RETRIES     10      /* then fall back to AP; weak links need several tries */
+#define CONNECT_WAIT_MS 60000   /* overall limit for the first connection */
 
 static EventGroupHandle_t s_evg;
 static int                s_retries   = 0;
@@ -158,6 +159,28 @@ static void start_ap_mode(void)
 }
 
 /* ------------------------------------------------------------------ */
+/*  Diagnostics: after a failed connect, log what the STA can see so    */
+/*  "AP not found" (reason 201) can be told apart from a deaf radio.    */
+/* ------------------------------------------------------------------ */
+static void log_scan(const char *wanted)
+{
+    if (esp_wifi_scan_start(NULL, true) != ESP_OK) {
+        ESP_LOGW(TAG, "Diagnostic scan failed to start");
+        return;
+    }
+    uint16_t n = 20;
+    static wifi_ap_record_t recs[20];   /* too big for the main task stack */
+    esp_wifi_scan_get_ap_records(&n, recs);
+    ESP_LOGW(TAG, "Diagnostic scan: %u AP(s) visible", n);
+    for (int i = 0; i < n; i++) {
+        ESP_LOGW(TAG, "  %c ch %2u  %4d dBm  auth %d  '%s'",
+                 strcmp((const char *)recs[i].ssid, wanted) == 0 ? '*' : ' ',
+                 recs[i].primary, recs[i].rssi, recs[i].authmode,
+                 (const char *)recs[i].ssid);
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /*  STA mode                                                            */
 /* ------------------------------------------------------------------ */
 static void start_sta_mode(const char *ssid, const char *password)
@@ -215,12 +238,13 @@ static void start_sta_mode(const char *ssid, const char *password)
     EventBits_t bits = xEventGroupWaitBits(s_evg,
                                            BIT_STA_GOT_IP | BIT_STA_FAIL,
                                            pdFALSE, pdFALSE,
-                                           pdMS_TO_TICKS(30000));
+                                           pdMS_TO_TICKS(CONNECT_WAIT_MS));
     if (bits & BIT_STA_GOT_IP) {
         led_status_set(LED_STATE_CONNECTED);
     } else {
         ESP_LOGE(TAG, "Could not connect to '%s' after %d attempts",
                  ssid, MAX_RETRIES);
+        log_scan(ssid);
         ESP_LOGW(TAG, "Credentials ignored – opening setup AP");
         esp_wifi_stop();
 
