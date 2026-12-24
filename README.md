@@ -1,23 +1,28 @@
 # zigbridge
 
-Extend a Zigbee network over WiFi using two ESP32-C6 boards.  
-Each board joins your existing Zigbee network as a router. The two boards act as **direct radio neighbours over UDP** (a "virtual link"), which stretches the Zigbee mesh across any WiFi-connected locations. Routing and security stay with the Zigbee stack. See [VIRTUAL_LINK.md](VIRTUAL_LINK.md).
+Extend a Zigbee network over WiFi using two bridges, each made of an ESP32-C6 and an ESP32-H2.  
+Each bridge joins your existing Zigbee network as a router. The two bridges act as **direct radio neighbours over UDP** (a "virtual link"), which stretches the Zigbee mesh across any WiFi-connected locations. Routing and security stay with the Zigbee stack. See [VIRTUAL_LINK.md](VIRTUAL_LINK.md).
 
 ```
-Zigbee device ──► ESP32-C6 (zigbridge B) ══UDP/WiFi══ ESP32-C6 (zigbridge A) ──► Zigbee2MQTT coordinator
+Zigbee device ──► H2+C6 (zigbridge B) ══UDP/WiFi══ C6+H2 (zigbridge A) ──► Zigbee2MQTT coordinator
 ```
 
 ---
 
 ## Hardware
 
+Per bridge:
+
 | Item | Notes |
 |------|-------|
-| ESP32-C6 DevKit | Any variant with 4 MB flash |
-| Momentary push button | Between GPIO1 and GND – no resistor needed (internal pull-up) |
+| ESP32-C6 DevKit | WiFi, tunnel and Zigbee stack. Any variant with 4 MB flash |
+| ESP32-H2 DevKit | Zigbee radio, connected with 4 wires. See [h2_radio/](h2_radio/README.md) for wiring and firmware |
+| Button | The BOOT button of the C6, or a push button between GPIO1 and GND (no resistor needed) |
 | WS2812B RGB LED | On GPIO8 (built into most ESP32-C6 DevKit boards) |
 
-A printable snap case is in [case/](case/README.md).
+The C6 has only one radio. Running WiFi and Zigbee on it at once lost about half of the Zigbee frames, and devices could not join behind the tunnel. The single-chip variant is therefore no longer supported.
+
+The printable snap case in [case/](case/README.md) was made for a C6 alone. It does not fit the two boards.
 
 ---
 
@@ -39,18 +44,21 @@ A printable snap case is in [case/](case/README.md).
 | Green | Solid | WiFi connected, Zigbee joined |
 | Purple | 80 ms flash | Zigbee / UDP frame forwarded |
 
-- **Button actions** (GPIO1):
+- **Button actions** (BOOT or GPIO1, on release):
 
 | Hold time | Action |
 |-----------|--------|
 | 5 seconds | Not joined: join the Zigbee network (Z2M permit-join must be open). Joined: open the network for joining for 180 s |
 | 10 seconds | Factory reset – wipes WiFi credentials and Zigbee stored network |
+| 30 seconds or more | Ignored, in case the button is jammed |
 
 ---
 
 ## Building & Flashing
 
 Requires [ESP-IDF v5.4+](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/) (tested with 5.4; esp-zigbee-lib 2.1.1 targets 5.5.x).
+
+First flash the radio firmware to the H2, see [h2_radio/](h2_radio/README.md). Then connect the USB cable to the C6:
 
 > Upgrading from v1 firmware: the partition table changed (`zb_nvs` replaces `zb_storage`), so flash the complete image and join the Zigbee network again.
 
@@ -64,11 +72,13 @@ idf.py build flash monitor
 
 Stop the monitor: `Ctrl+]`
 
+If the build stops with "The external ESP32-H2 radio is required", delete the old `sdkconfig` and set the target again.
+
 ---
 
 ## First-time setup
 
-1. Flash the firmware.
+1. Flash the firmware and connect the H2.
 2. Connect your phone or PC to the `zigbridge-XXXXXX` WiFi network (open, no password).
 3. Open `http://192.168.4.1` in a browser.
 4. Enter your home WiFi SSID, password, and the IP address of the peer zigbridge ESP.
@@ -76,6 +86,7 @@ Stop the monitor: `Ctrl+]`
 6. In Zigbee2MQTT → click **Permit join (All)**.
 7. Hold the button for **5 seconds** – the board scans and joins the Zigbee network.
 8. Do steps 6–7 for **both** boards near the coordinator, then move the remote board to its location (see [VIRTUAL_LINK.md](VIRTUAL_LINK.md#commissioning)).
+9. Pair the remote devices right there: **Permit join (All)**, then start pairing next to the remote bridge. Permit join through one bridge only can fail shortly after it was moved.
 
 ---
 
@@ -106,9 +117,13 @@ zigbridge/
 │   ├── zigbee_driver.c – Zigbee router (esp-zigbee-lib 2.x)
 │   ├── zb_vlink.c      – virtual link: radio TX wrap + RX injection
 │   ├── udp_comm.c      – UDP transport + HELLO to the peer ESP
+│   ├── rcp_src_match.c – waiting-data table of the H2 radio
+│   ├── radio_diag.c    – reception statistics and trace (`GET /radio`)
+│   ├── crash_note.c    – logs the last crash after the restart
 │   ├── led_status.c    – WS2812B status LED
 │   └── button.c        – GPIO button (join / factory reset)
 ├── include/            – Shared headers
+├── h2_radio/           – Zigbee radio firmware for the ESP32-H2
 ├── z2m_converter/      – Zigbee2MQTT external converter
 ├── partitions.csv      – Custom 4 MB partition table
 └── sdkconfig.defaults  – Build configuration defaults

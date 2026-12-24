@@ -29,7 +29,7 @@ a documented platform API (`include/ezbee/platform/radio.h`):
 
 | Direction | Function | Implemented in |
 |---|---|---|
-| stack → radio | `ezb_plat_radio_transmit()` | `libesp-zigbee-idf.native.a` (port) |
+| stack → radio | `ezb_plat_radio_transmit()` | `libesp-zigbee-idf.*.a` (port) |
 | radio → stack | `ezb_plat_radio_transmit_done()` | `libesp-zigbee-core.*.a` (stack) |
 | radio → stack | `ezb_plat_radio_receive_done()` | `libesp-zigbee-core.*.a` (stack) |
 
@@ -37,6 +37,10 @@ The core library references `ezb_plat_radio_transmit` as an undefined
 symbol, so the link option `-Wl,--wrap=ezb_plat_radio_transmit` (see
 `main/CMakeLists.txt`) routes every transmission through
 `__wrap_ezb_plat_radio_transmit()` in `main/zb_vlink.c`.
+
+The radio itself is an ESP32-H2 connected by UART (see
+[h2_radio/](h2_radio/README.md)). The wrapped functions are the same ones as
+with a radio inside the chip, so the virtual link does not depend on it.
 
 ## Frame handling (`main/zb_vlink.c`)
 
@@ -71,6 +75,9 @@ The following was verified by disassembling `libesp-zigbee-idf.native.a` and
   so the stack must process received frames synchronously. A stack-local
   buffer is therefore enough.
 - `ezb_radio_frame_t.length` is the PHR value and includes the 2-byte FCS.
+- Every request to the H2 (e.g. "data is waiting for this child") runs in the
+  calling task and takes about 4.5 KB of stack. This applies to all tasks that
+  call the stack, including `udp_rx` and `vlink_tx`.
 
 ## UDP protocol (`main/udp_comm.c`, port 12345)
 
@@ -101,10 +108,11 @@ join over the air at its final location. Router rejoin on reboot is disabled
 
 ## Open points / to verify on hardware
 
-- Whether the stack accepts a synthesised Imm-Ack for every frame type it
-  sends to a neighbour (not yet tested on hardware).
-- End-to-end UDP loss is only covered by NWK/APS retries. If that proves
-  insufficient, add a sequence number and ACK at UDP level.
+- A unicast through the tunnel counts as delivered once it was sent. On bad
+  WiFi, frames get lost without the stack noticing. Planned: sequence number,
+  ACK and retries at UDP level.
+- After a short outage of the tunnel, the remote board once did not forward
+  two messages of a device. The cause is not known yet.
 - No authentication beyond the source-IP check. Add an HMAC before using
   this on an untrusted LAN.
 - v1 → v2 NVRAM migration is not implemented, so boards flashed with v1

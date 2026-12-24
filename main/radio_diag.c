@@ -3,10 +3,8 @@
  *
  * Hooks (link option --wrap, see CMakeLists.txt):
  *   ezb_plat_radio_receive_done / transmit_started / transmit_done
- *       called by the native radio port and by zb_vlink.c, always with the
- *       Zigbee lock held.
- *   ieee802154_set_txrx_pti
- *       called by the 802.15.4 driver, also from its ISR.
+ *       called by the radio port and by zb_vlink.c, always with the Zigbee
+ *       lock held.
  *
  * The hooks only copy a few bytes into a queue; formatting and logging is
  * done by a low-priority task.  A child waits only some 20 ms for the answer
@@ -19,12 +17,9 @@
 #include "zb_vlink.h"
 #include "esp_zigbee.h"
 #include "ezbee/platform/radio.h"
-#include "esp_attr.h"
-#include "esp_coex_i154.h"
 #include "esp_log.h"
 #include "esp_system.h"
 #include "esp_timer.h"
-#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
@@ -38,32 +33,6 @@ static const char *TAG = "RADIO";
 #define TRACE_QUEUE_LEN       48
 
 #define MAC_CMD_DATA_REQUEST  0x04
-
-/* ------------------------------------------------------------------ */
-/*  Priority against WiFi                                               */
-/* ------------------------------------------------------------------ */
-/* ieee802154_txrx_scene_t from the driver's private header */
-enum { SCENE_TX = 1, SCENE_RX = 2 };
-
-void __real_ieee802154_set_txrx_pti(int scene);
-void __wrap_ieee802154_set_txrx_pti(int scene);
-
-static DRAM_ATTR volatile radio_prio_t s_prio = RADIO_PRIO_DEFAULT;
-
-void IRAM_ATTR __wrap_ieee802154_set_txrx_pti(int scene)
-{
-    radio_prio_t prio = s_prio;
-    if (prio != RADIO_PRIO_DEFAULT && (scene == SCENE_TX || scene == SCENE_RX)) {
-        esp_coex_ieee802154_txrx_pti_set((ieee802154_coex_event_t)prio);
-    } else {
-        __real_ieee802154_set_txrx_pti(scene);
-    }
-}
-
-void radio_diag_set_prio(radio_prio_t prio)
-{
-    s_prio = prio;
-}
 
 /* ------------------------------------------------------------------ */
 /*  Per-neighbour reception                                             */
@@ -320,7 +289,6 @@ void radio_diag_reset(void)
 
 void radio_diag_report(char *buf, size_t size)
 {
-    static const char *const prio_name[] = { "default", "high", "middle", "low" };
     static neighbour_t nb[MAX_NEIGHBOURS];      /* only the HTTP task calls this */
 
     esp_zigbee_lock_acquire(portMAX_DELAY);
@@ -329,12 +297,8 @@ void radio_diag_report(char *buf, size_t size)
     memcpy(nb, s_nb, sizeof(nb));
     esp_zigbee_lock_release();
 
-    wifi_ps_type_t ps = WIFI_PS_NONE;
-    esp_wifi_get_ps(&ps);
-
-    int n = snprintf(buf, size, "ps=%s prio=%s window=%u expected=%u\n",
-                     ps == WIFI_PS_NONE ? "none" : ps == WIFI_PS_MIN_MODEM ? "min" : "max",
-                     prio_name[s_prio], window, window / LINK_STATUS_PERIOD_S);
+    int n = snprintf(buf, size, "window=%u expected=%u\n",
+                     window, window / LINK_STATUS_PERIOD_S);
     for (int i = 0; i < count && n > 0 && (size_t)n < size; i++) {
         n += snprintf(buf + n, size - n, "0x%04x link_status=%" PRIu32 " frames=%" PRIu32
                       " rssi=%d\n", nb[i].addr, nb[i].link_status, nb[i].frames,

@@ -16,10 +16,6 @@
  * Called with the Zigbee lock held.  Link options --wrap, see CMakeLists.txt.
  */
 
-#include "sdkconfig.h"
-
-#if CONFIG_ZB_RADIO_SPINEL_UART
-
 #include "ezbee/platform/radio.h"
 #include <string.h>
 
@@ -77,4 +73,3 @@ void __wrap_ezb_plat_radio_clear_src_match_entries(bool is_short)
     __real_ezb_plat_radio_clear_src_match_entries(is_short);
 }
 
-#endif /* CONFIG_ZB_RADIO_SPINEL_UART */

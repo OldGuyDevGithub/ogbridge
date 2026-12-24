@@ -1,0 +1,10 @@
+# Zigbee radio firmware for the ESP32-H2: the ESP-IDF example ot_rcp, unchanged,
+# with the settings in sdkconfig.defaults.  See README.md.
+cmake_minimum_required(VERSION 3.16)
+
+set(OT_RCP "$ENV{IDF_PATH}/examples/openthread/ot_rcp")
+set(EXTRA_COMPONENT_DIRS "${OT_RCP}/main")
+set(SDKCONFIG_DEFAULTS "${OT_RCP}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(zigbridge_h2_radio)

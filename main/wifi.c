@@ -23,7 +23,6 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
-#include "esp_coexist.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -218,34 +217,15 @@ static void start_sta_mode(const char *ssid, const char *password)
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
-    /* Disable power save so the radio stays in RX continuously.
-     * Required when Zigbee (802.15.4) is co-active: the coexistence
-     * manager would otherwise put WiFi to sleep during Zigbee TX/RX
-     * windows, causing beacon timeouts and WIFI_REASON_BEACON_TIMEOUT
-     * (reason 201) disconnects. */
+    /* No power save: frames for the peer must not wait for a beacon. */
     ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
-    /* Extend beacon inactive time to 30 s.  CONFIG_ESP_WIFI_BEACON_TIMEOUT
-     * is in beacon intervals (max 60 ≈ 6 s), far too short to survive a
-     * 16-channel Zigbee scan (~8-20 s).  esp_wifi_set_inactive_time() takes
-     * seconds and goes up to 600, so use it at runtime instead. */
+    /* Do not give up the access point for a short gap in its beacons
+     * (default 6 s): connecting again takes longer. */
     esp_wifi_set_inactive_time(WIFI_IF_STA, 30);
-    /* Favour WiFi in the coexistence arbiter.  The 802.15.4 MAC layer
-     * handles its own retransmissions, so brief radio preemption by the
-     * WiFi beacon/TX windows is transparent to Zigbee.  Without this,
-     * a busy Zigbee router holds the radio long enough to trigger
-     * WIFI_REASON_BEACON_TIMEOUT (reason 201) disconnects. */
-    esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
-#if CONFIG_ZB_RADIO_SPINEL_UART
     /* The boards sit where they are needed for Zigbee, often at the edge of
      * WiFi coverage: at 13 dBm the access point lost us for minutes while we
      * still heard its beacons.  Unit is 0.25 dBm, so this is 19.5 dBm. */
     esp_wifi_set_max_tx_power(78);
-#else
-    /* Cap TX power at 13 dBm (internal unit 52).  Default 20 dBm draws
-     * 250-350 mA peak bursts; 13 dBm halves that.  Sufficient for any
-     * device within ~10 m of the router. */
-    esp_wifi_set_max_tx_power(52);
-#endif
 
     EventBits_t bits = xEventGroupWaitBits(s_evg,
                                            BIT_STA_GOT_IP | BIT_STA_FAIL,

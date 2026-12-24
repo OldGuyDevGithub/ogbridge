@@ -104,9 +104,8 @@ void app_main(void)
              wifi_get_app_mode() == WIFI_APP_MODE_SETUP ? "AP-SETUP" : "STA");
 
     /* ── Step 5: Zigbee ──
-     * Not in setup mode: the bridge does nothing without WiFi config, and
-     * this leaves the shared 2.4 GHz radio to the setup AP.  Zigbee starts
-     * after the config reboot. */
+     * Not in setup mode: the bridge does nothing without WiFi config.
+     * Zigbee starts after the config reboot. */
     if (wifi_get_app_mode() == WIFI_APP_MODE_NORMAL) {
         ESP_LOGI(TAG, "[5/6] Zigbee init...");
         radio_diag_init();

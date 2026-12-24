@@ -25,7 +25,6 @@
 #include "ezbee/zha.h"
 #include "led_status.h"
 #include "nvs_flash.h"
-#include "esp_coexist.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "driver/uart.h"
@@ -40,7 +39,13 @@ static const char *TAG = "ZIGBEE";
 #define RETRY_MS           10000u
 #define PERMIT_JOIN_S      180
 
-/* UART to the external radio (only with CONFIG_ZB_RADIO_SPINEL_UART) */
+/* The C6 radio cannot serve WiFi and Zigbee at once: about half of the Zigbee
+ * frames got lost, and devices could not join.  See h2_radio/README.md. */
+#if !CONFIG_ZB_RADIO_SPINEL_UART
+#error "The external ESP32-H2 radio is required: delete sdkconfig and build again"
+#endif
+
+/* UART to the external radio */
 #define RCP_RX_GPIO        10            /* <- TX of the ESP32-H2 */
 #define RCP_TX_GPIO        11            /* -> RX of the ESP32-H2 */
 
@@ -154,12 +159,6 @@ static bool zb_signal_handler(const ezb_app_signal_t *app_signal)
     switch (sig) {
     case EZB_ZDO_SIGNAL_SKIP_STARTUP:
         ESP_LOGI(TAG, "Zigbee stack ready – initialising BDB");
-#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE && CONFIG_ZB_RADIO_NATIVE
-        /* Time-share the radio with WiFi.  Without this the always-on
-         * 802.15.4 receiver starves WiFi: up to 37 % ping loss, and
-         * sometimes WiFi could not find its AP again. */
-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_coex_wifi_i154_enable());
-#endif
         ezb_bdb_start_top_level_commissioning(EZB_BDB_MODE_INITIALIZATION);
         break;
 
@@ -299,7 +298,6 @@ static void zigbee_task(void *pv)
         },
         .platform_config = {
             .storage_partition_name = ZIGBEE_STORAGE_PARTITION,
-#if CONFIG_ZB_RADIO_SPINEL_UART
             /* External ESP32-H2 with Espressif's ot_rcp firmware: it does the
              * 802.15.4 radio alone, the C6 radio belongs to WiFi. */
             .radio_config = {
@@ -318,9 +316,6 @@ static void zigbee_task(void *pv)
                     },
                 },
             },
-#else
-            .radio_config = { .radio_mode = ESP_ZIGBEE_RADIO_MODE_NATIVE },
-#endif
         },
     };
     ESP_ERROR_CHECK(esp_zigbee_init(&cfg));

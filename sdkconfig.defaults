@@ -11,19 +11,16 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
 
 # ── Zigbee (esp-zigbee-lib 2.x) ───────────────────────────────────────
-# Router-capable build with the native 802.15.4 radio.  The 1.x
+# Router-capable build, 802.15.4 radio in an ESP32-H2 connected by UART
+# (see h2_radio/README.md).  The 1.x
 # compatibility API (CONFIG_ZB_SDK_1xx) is deliberately NOT enabled.
 CONFIG_ZB_ENABLED=y
 CONFIG_ZB_ZCZR=y
-CONFIG_ZB_RADIO_NATIVE=y
+CONFIG_ZB_RADIO_SPINEL_UART=y
 # esp_zigbee_platform_init() registers an eventfd for the main loop.
 CONFIG_VFS_SUPPORT_SELECT=y
 
-# ── WiFi + Zigbee coexistence ──────────────────────────────────────────
-# Both use the single 2.4 GHz radio; software coexistence time-shares it.
-# (The WiFi beacon inactive time is raised at runtime in wifi.c, and WiFi is
-# preferred via esp_coex_preference_set().)
-CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
+# ── WiFi ───────────────────────────────────────────────────────────────
 CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=32
 
