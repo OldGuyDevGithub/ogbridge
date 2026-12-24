@@ -202,6 +202,11 @@ static void start_sta_mode(const char *ssid, const char *password)
     strlcpy((char *)cfg.sta.password, password, sizeof(cfg.sta.password));
     cfg.sta.threshold.authmode =
         (strlen(password) > 0) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    /* A mesh has several access points with this SSID.  The default fast scan
+     * takes the first one that answers, however weak; look at all channels
+     * and take the strongest. */
+    cfg.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    cfg.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     /* Disable PMF entirely.  capable=true causes SA-Query procedures when
      * a deauth frame is received; if the AP ignores SA-Query (common on
      * WPA2-only APs or buggy WPA3 mixed-mode implementations) the driver
@@ -230,10 +235,17 @@ static void start_sta_mode(const char *ssid, const char *password)
      * a busy Zigbee router holds the radio long enough to trigger
      * WIFI_REASON_BEACON_TIMEOUT (reason 201) disconnects. */
     esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
+#if CONFIG_ZB_RADIO_SPINEL_UART
+    /* The boards sit where they are needed for Zigbee, often at the edge of
+     * WiFi coverage: at 13 dBm the access point lost us for minutes while we
+     * still heard its beacons.  Unit is 0.25 dBm, so this is 19.5 dBm. */
+    esp_wifi_set_max_tx_power(78);
+#else
     /* Cap TX power at 13 dBm (internal unit 52).  Default 20 dBm draws
      * 250-350 mA peak bursts; 13 dBm halves that.  Sufficient for any
      * device within ~10 m of the router. */
     esp_wifi_set_max_tx_power(52);
+#endif
 
     EventBits_t bits = xEventGroupWaitBits(s_evg,
                                            BIT_STA_GOT_IP | BIT_STA_FAIL,
