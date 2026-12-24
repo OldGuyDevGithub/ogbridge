@@ -16,6 +16,8 @@
 #include "freertos/task.h"
 #include "wifi.h"
 #include "zigbee_driver.h"
+#include "radio_diag.h"
+#include "crash_note.h"
 #include "udp_comm.h"
 #include "webserver.h"
 #include "button.h"
@@ -107,6 +109,7 @@ void app_main(void)
      * after the config reboot. */
     if (wifi_get_app_mode() == WIFI_APP_MODE_NORMAL) {
         ESP_LOGI(TAG, "[5/6] Zigbee init...");
+        radio_diag_init();
         zigbee_init();
         ESP_LOGI(TAG, "[5/6] Zigbee task started (press button 5 s to join network)");
     } else {
@@ -133,4 +136,7 @@ void app_main(void)
         ESP_LOGI(TAG, "  Button 5 s  = join Zigbee network");
     }
     ESP_LOGI(TAG, "  Button 10 s = factory reset");
+
+    /* Last, so the boot messages do not push it out of the log buffer */
+    crash_note_log();
 }

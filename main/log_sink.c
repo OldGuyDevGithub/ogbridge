@@ -8,8 +8,8 @@
  * The HTTP /logs endpoint reads from this buffer using a monotonic byte
  * offset so clients can poll for new content without resending old data.
  *
- * Debug-level output for the UDP and ZIGBEE tags is toggled at runtime via
- * log_sink_set_debug(); the tags default to INFO on boot.
+ * Debug-level output for the UDP, ZIGBEE, VLINK and RADIO tags is toggled at
+ * runtime via log_sink_set_debug(); the tags default to INFO on boot.
  */
 
 #include "log_sink.h"
@@ -122,6 +122,7 @@ void log_sink_set_debug(bool enable)
     esp_log_level_set("UDP",    enable ? ESP_LOG_DEBUG : ESP_LOG_INFO);
     esp_log_level_set("ZIGBEE", enable ? ESP_LOG_DEBUG : ESP_LOG_INFO);
     esp_log_level_set("VLINK",  enable ? ESP_LOG_DEBUG : ESP_LOG_INFO);
+    esp_log_level_set("RADIO",  enable ? ESP_LOG_DEBUG : ESP_LOG_INFO);
 }
 
 bool log_sink_debug_enabled(void)

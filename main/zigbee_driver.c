@@ -28,6 +28,7 @@
 #include "esp_coexist.h"
 #include "esp_timer.h"
 #include "esp_log.h"
+#include "driver/uart.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <string.h>
@@ -38,6 +39,10 @@ static const char *TAG = "ZIGBEE";
 #define ALL_CHANNELS_MASK  0x07FFF800u        /* channels 11..26 */
 #define RETRY_MS           10000u
 #define PERMIT_JOIN_S      180
+
+/* UART to the external radio (only with CONFIG_ZB_RADIO_SPINEL_UART) */
+#define RCP_RX_GPIO        10            /* <- TX of the ESP32-H2 */
+#define RCP_TX_GPIO        11            /* -> RX of the ESP32-H2 */
 
 /* ZCL character strings: first byte = length.  Must match the Z2M converter. */
 #define MANUFACTURER_NAME  "\x09" "OldGuyDev"
@@ -149,7 +154,7 @@ static bool zb_signal_handler(const ezb_app_signal_t *app_signal)
     switch (sig) {
     case EZB_ZDO_SIGNAL_SKIP_STARTUP:
         ESP_LOGI(TAG, "Zigbee stack ready – initialising BDB");
-#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE
+#if CONFIG_ESP_COEX_SW_COEXIST_ENABLE && CONFIG_ZB_RADIO_NATIVE
         /* Time-share the radio with WiFi.  Without this the always-on
          * 802.15.4 receiver starves WiFi: up to 37 % ping loss, and
          * sometimes WiFi could not find its AP again. */
@@ -214,6 +219,13 @@ static bool zb_signal_handler(const ezb_app_signal_t *app_signal)
         const ezb_zdo_signal_leave_indication_params_t *p = ezb_app_signal_get_params(app_signal);
         ESP_LOGI(TAG, "Device " IEEE_FMT " (0x%04x) leaves, type %d",
                  IEEE_ARG(p->device_addr), p->short_addr, (int)p->leave_type);
+        break;
+    }
+
+    case EZB_ZDO_SIGNAL_DEVICE_UNAVAILABLE: {
+        const ezb_zdo_signal_device_unavailable_params_t *p = ezb_app_signal_get_params(app_signal);
+        ESP_LOGD(TAG, "Device " IEEE_FMT " (0x%04x) does not answer",
+                 IEEE_ARG(p->device_addr), p->short_addr);
         break;
     }
 
@@ -287,7 +299,28 @@ static void zigbee_task(void *pv)
         },
         .platform_config = {
             .storage_partition_name = ZIGBEE_STORAGE_PARTITION,
+#if CONFIG_ZB_RADIO_SPINEL_UART
+            /* External ESP32-H2 with Espressif's ot_rcp firmware: it does the
+             * 802.15.4 radio alone, the C6 radio belongs to WiFi. */
+            .radio_config = {
+                .radio_mode = ESP_ZIGBEE_RADIO_MODE_UART_RCP,
+                .radio_uart_config = {
+                    .port   = UART_NUM_1,
+                    .rx_pin = RCP_RX_GPIO,
+                    .tx_pin = RCP_TX_GPIO,
+                    .uart_config = {
+                        .baud_rate  = 460800,       /* fixed in ot_rcp */
+                        .data_bits  = UART_DATA_8_BITS,
+                        .parity     = UART_PARITY_DISABLE,
+                        .stop_bits  = UART_STOP_BITS_1,
+                        .flow_ctrl  = UART_HW_FLOWCTRL_DISABLE,
+                        .source_clk = UART_SCLK_DEFAULT,
+                    },
+                },
+            },
+#else
             .radio_config = { .radio_mode = ESP_ZIGBEE_RADIO_MODE_NATIVE },
+#endif
         },
     };
     ESP_ERROR_CHECK(esp_zigbee_init(&cfg));
@@ -333,7 +366,8 @@ void zigbee_init(void)
     };
     ESP_ERROR_CHECK(esp_timer_create(&targs, &s_retry_timer));
 
-    xTaskCreate(zigbee_task, "zigbee", 6144, NULL, 5, NULL);
+    /* A request to the external radio takes 4.5 KB; 6144 left only 844 bytes. */
+    xTaskCreate(zigbee_task, "zigbee", 10240, NULL, 5, NULL);
     ESP_LOGI(TAG, "Zigbee router task started");
 }
 

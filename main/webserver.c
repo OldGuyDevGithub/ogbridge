@@ -11,6 +11,9 @@
  *   POST /debug   – toggle debug log level (?en=1 or ?en=0)
  *   POST /ota     – firmware upload (not yet implemented)
  *   GET  /status  – one-line Zigbee + virtual link status (polled by the UI)
+ *   GET  /radio   – 802.15.4 reception per neighbour, WiFi power save, priority
+ *   POST /radio   – ?ps=none|min  ?prio=default|high|middle|low  (until reboot),
+ *                   restarts the statistics
  *
  *   Captive-portal probes (Android / iOS / Windows) redirect to /
  *   so the "Sign in to network" popup opens automatically.
@@ -23,6 +26,8 @@
 #include "wifi.h"
 #include "zigbee_driver.h"
 #include "zb_vlink.h"
+#include "radio_diag.h"
+#include "esp_wifi.h"
 #include "esp_http_server.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
@@ -519,6 +524,44 @@ static esp_err_t get_status(httpd_req_t *req)
 }
 
 /* ------------------------------------------------------------------ */
+/*  /radio  – how well 802.15.4 gets through next to WiFi               */
+/* ------------------------------------------------------------------ */
+static esp_err_t get_radio(httpd_req_t *req)
+{
+    static char report[4096];                   /* one HTTP task, no reentry */
+    zigbee_status_t zb;
+
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    if (!zigbee_get_status(&zb)) return httpd_resp_sendstr(req, "Zigbee: starting");
+    radio_diag_report(report, sizeof(report));
+    return httpd_resp_sendstr(req, report);
+}
+
+static esp_err_t post_radio(httpd_req_t *req)
+{
+    char query[48] = { 0 };
+    char val[12];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        if (httpd_query_key_value(query, "ps", val, sizeof(val)) == ESP_OK) {
+            wifi_ps_type_t ps = strcmp(val, "min") == 0 ? WIFI_PS_MIN_MODEM : WIFI_PS_NONE;
+            ESP_ERROR_CHECK_WITHOUT_ABORT(esp_wifi_set_ps(ps));
+        }
+        if (httpd_query_key_value(query, "prio", val, sizeof(val)) == ESP_OK) {
+            radio_diag_set_prio(strcmp(val, "high")   == 0 ? RADIO_PRIO_HIGH :
+                                strcmp(val, "middle") == 0 ? RADIO_PRIO_MIDDLE :
+                                strcmp(val, "low")    == 0 ? RADIO_PRIO_LOW :
+                                                             RADIO_PRIO_DEFAULT);
+        }
+        ESP_LOGI(TAG, "Radio test setting: %s", query);
+    }
+    zigbee_status_t zb;
+    if (zigbee_get_status(&zb)) radio_diag_reset();
+    return get_radio(req);
+}
+
+/* ------------------------------------------------------------------ */
 /*  POST /debug  – toggle debug-level logging (?en=1 or ?en=0)        */
 /* ------------------------------------------------------------------ */
 static esp_err_t post_debug(httpd_req_t *req)
@@ -541,7 +584,7 @@ static esp_err_t post_debug(httpd_req_t *req)
 void start_webserver(void)
 {
     httpd_config_t cfg   = HTTPD_DEFAULT_CONFIG();
-    cfg.max_uri_handlers = 14;
+    cfg.max_uri_handlers = 16;
     cfg.lru_purge_enable = true;
 
     httpd_handle_t server = NULL;
@@ -558,6 +601,9 @@ void start_webserver(void)
     httpd_uri_t u_ota   = { .uri = "/ota",   .method = HTTP_POST, .handler = post_ota   };
     httpd_uri_t u_stat  = { .uri = "/status", .method = HTTP_GET, .handler = get_status };
 
+    httpd_uri_t u_radio_get = { .uri = "/radio", .method = HTTP_GET,  .handler = get_radio  };
+    httpd_uri_t u_radio_set = { .uri = "/radio", .method = HTTP_POST, .handler = post_radio };
+
     httpd_uri_t u_gen204   = { .uri = "/generate_204",        .method = HTTP_GET, .handler = redirect_root };
     httpd_uri_t u_ncsi     = { .uri = "/ncsi.txt",            .method = HTTP_GET, .handler = redirect_root };
     httpd_uri_t u_conn     = { .uri = "/connecttest.txt",     .method = HTTP_GET, .handler = redirect_root };
@@ -572,6 +618,8 @@ void start_webserver(void)
     httpd_register_uri_handler(server, &u_debug);
     httpd_register_uri_handler(server, &u_ota);
     httpd_register_uri_handler(server, &u_stat);
+    httpd_register_uri_handler(server, &u_radio_get);
+    httpd_register_uri_handler(server, &u_radio_set);
     httpd_register_uri_handler(server, &u_gen204);
     httpd_register_uri_handler(server, &u_ncsi);
     httpd_register_uri_handler(server, &u_conn);
