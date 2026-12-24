@@ -4,9 +4,14 @@
 # The v1 "zb_storage" FAT partition is gone: devices flashed with v1 firmware
 # must join the Zigbee network again.
 #
+# Two app partitions for updates over WiFi.  nvs, zb_nvs and zb_fct stay where
+# they were before, so settings and the Zigbee network survive the change.
+#
 # Name,       Type,  SubType,  Offset,    Size,
 nvs,          data,  nvs,      0x9000,    0x6000,
 phy_init,     data,  phy,      0xf000,    0x1000,
-factory,      app,   factory,  0x10000,   0x1F0000,
+ota_0,        app,   ota_0,    0x10000,   0x1E0000,
+otadata,      data,  ota,      0x1F0000,  0x2000,
 zb_nvs,       data,  nvs,      0x200000,  0x10000,
 zb_fct,       data,  fat,      0x210000,  0x1000,
+ota_1,        app,   ota_1,    0x220000,  0x1E0000,

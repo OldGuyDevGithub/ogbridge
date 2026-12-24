@@ -55,7 +55,7 @@ hardware would apply. It is then handed to the stack with
 `ezb_plat_radio_receive_done()` (RSSI −40 dBm, LQI 255, so the stack assigns
 the tunnel link cost 1).
 
-When the link goes down (WiFi lost, or no HELLO from the peer for 20 s),
+When the link goes down (nothing heard from the peer for 30 s),
 every frame goes over the air again. Unicasts to the peer then fail with
 NO_ACK, and the stack repairs its routes as it would for any lost neighbour.
 
@@ -84,12 +84,45 @@ The following was verified by disassembling `libesp-zigbee-idf.native.a` and
 ```
 0  "ZL"   magic
 2  0x01   protocol version
-3  type   1 = FRAME, 2 = HELLO
-FRAME: [len][PSDU without FCS]
-HELLO: [short:2][ieee:8][pan:2][channel:1][joined:1]   every 5 s
+3  type   1 = FRAME, 2 = HELLO, 3 = FRAME_SEQ, 4 = ACK
+FRAME:     [len][PSDU without FCS]                     old firmware only
+HELLO:     [short:2][ieee:8][pan:2][channel:1][joined:1][features:1]   every 3 s
+FRAME_SEQ: [session:4][seq:2][len][PSDU without FCS]
+ACK:       [session:4][seq:2]
 ```
 
 Only datagrams from the configured peer IP are accepted.
+
+### Confirmed delivery
+
+- The peer confirms every FRAME_SEQ. Without confirmation the frame is
+  repeated after 50 ms, then at growing intervals up to 400 ms, for at most
+  10 s. This covers short WiFi outages. Broadcasts are confirmed too, because
+  route discovery and link status depend on them.
+- **Only one frame is under way at a time.** The order must not change: every
+  frame between the boards carries an increasing NWK frame counter, and the
+  stack drops an overtaken frame as a replay.
+- The stack gets "transmitted" as soon as the frame is in the queue. It can
+  send only one frame at a time. If it had to wait for the peer, it would miss
+  the polls of its sleepy children.
+- A peer with old firmware (no features byte) gets plain FRAMEs, sent once.
+
+### Keeping the neighbour
+
+The stack ages a router by one every 15 s without its link status broadcast.
+At age 3 it sets the outgoing cost to 0 and deletes all routes through this
+neighbour (`nwk_neighbor_table_handle_link_status_period`, lib 2.1.1). After
+an outage both sides then need up to a minute to know each other again, and
+messages of the remote devices got lost meanwhile. So every HELLO checks the
+entry of the peer and, if needed, restores it with
+`ezb_nwk_set_neighbor_info()`.
+
+### Testing
+
+`POST /link?loss=<percent>&secs=<n>` drops packets on purpose in both
+directions. `GET /ping` sends a node descriptor request to the coordinator and
+reports the time until the answer. `GET /link` shows repeated and lost frames
+and the state of neighbour and route.
 
 ## Commissioning
 
@@ -108,11 +141,8 @@ join over the air at its final location. Router rejoin on reboot is disabled
 
 ## Open points / to verify on hardware
 
-- A unicast through the tunnel counts as delivered once it was sent. On bad
-  WiFi, frames get lost without the stack noticing. Planned: sequence number,
-  ACK and retries at UDP level.
-- After a short outage of the tunnel, the remote board once did not forward
-  two messages of a device. The cause is not known yet.
+- Outages longer than 10 s still lose frames. The stack does not learn about
+  it; devices that expect an answer repeat their message themselves.
 - No authentication beyond the source-IP check. Add an HMAC before using
   this on an untrusted LAN.
 - v1 → v2 NVRAM migration is not implemented, so boards flashed with v1

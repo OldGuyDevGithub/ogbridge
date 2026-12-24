@@ -32,8 +32,10 @@ The printable snap case in [case/](case/README.md) was made for a C6 alone. It d
 - **Web UI always available** – once connected to your router the config page is reachable at the board's local IP.
 - **Zigbee router** – joins an existing network (does not create its own); esp-zigbee-lib 2.x (no ZBOSS).
 - **Virtual link** – MAC frames for the peer go over UDP, broadcasts go over the air and UDP. Only the configured peer IP is accepted.
-- **Automatic reconnect** – resumes the stored Zigbee network on every reboot; retries WiFi up to 10 times before falling back to AP mode.
-- **Status** – the web UI shows the Zigbee address, link state and frame counters (`GET /status`).
+- **Confirmed delivery** – the peer confirms every tunnelled frame. Without confirmation it is repeated for up to 10 seconds.
+- **Automatic reconnect** – resumes the stored Zigbee network on every reboot; retries WiFi up to 10 times before falling back to AP mode, and tries again every 5 minutes.
+- **Update over WiFi** – with automatic return to the previous version if the new one does not work.
+- **Status** – the web UI shows the Zigbee address, link state and frame counters (`GET /status`). `GET /link` shows the tunnel in detail, `GET /ping` asks the coordinator for an answer through the mesh.
 - **LED status indicators** via onboard WS2812B:
 
 | Colour | Pattern | Meaning |
@@ -73,6 +75,20 @@ idf.py build flash monitor
 Stop the monitor: `Ctrl+]`
 
 If the build stops with "The external ESP32-H2 radio is required", delete the old `sdkconfig` and set the target again.
+
+### Update over WiFi
+
+In the web UI, tab **Firmware**: choose `build/zigbridge.bin` and upload it. Or:
+
+```bash
+curl -H "X-Zigbridge: ota" --data-binary @build/zigbridge.bin http://<board-ip>/ota
+```
+
+- Settings and the Zigbee network are kept. The tunnel is down for about 15 seconds.
+- The new firmware is on probation for a minute: it must reach WiFi and the H2 radio. If it crashes or fails for 5 minutes, the previous version returns. `GET /ota` shows the version and `on probation` or `confirmed`.
+- Firmware from before 2026-12-25 has a different partition table. Update it once over USB with `idf.py flash`; settings and the Zigbee network are kept.
+- The H2 can only be updated over USB.
+- There is no password. Anyone in your network can open the web UI and update the board.
 
 ---
 
@@ -116,7 +132,8 @@ zigbridge/
 │   ├── webserver.c     – HTTP config UI + captive portal
 │   ├── zigbee_driver.c – Zigbee router (esp-zigbee-lib 2.x)
 │   ├── zb_vlink.c      – virtual link: radio TX wrap + RX injection
-│   ├── udp_comm.c      – UDP transport + HELLO to the peer ESP
+│   ├── udp_comm.c      – UDP transport with confirmed delivery + HELLO to the peer ESP
+│   ├── ota.c           – update over WiFi, return to the previous version
 │   ├── rcp_src_match.c – waiting-data table of the H2 radio
 │   ├── radio_diag.c    – reception statistics and trace (`GET /radio`)
 │   ├── crash_note.c    – logs the last crash after the restart

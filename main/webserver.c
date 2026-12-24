@@ -9,7 +9,11 @@
  *   POST /reset   – wipe NVS, reboot into AP setup mode
  *   GET  /logs    – plain-text log chunk  (?from=<byte-offset>)
  *   POST /debug   – toggle debug log level (?en=1 or ?en=0)
- *   POST /ota     – firmware upload (not yet implemented)
+ *   GET  /ota     – version of the running firmware
+ *   POST /ota     – firmware update (see ota.h)
+ *   GET  /link    – how the tunnel is doing, neighbour and route behind it
+ *   POST /link    – ?loss=<percent>&secs=<n>: drop packets on purpose (test)
+ *   GET  /ping    – ask the coordinator for a sign of life, through the mesh
  *   GET  /status  – one-line Zigbee + virtual link status (polled by the UI)
  *   GET  /radio   – 802.15.4 reception per neighbour, least free stack and heap
  *   POST /radio   – restarts the reception statistics
@@ -18,15 +22,16 @@
  *   so the "Sign in to network" popup opens automatically.
  */
 
-#define FW_VERSION "zigbridge-0.1"
-
 #include "webserver.h"
 #include "log_sink.h"
 #include "wifi.h"
 #include "zigbee_driver.h"
 #include "zb_vlink.h"
+#include "udp_comm.h"
+#include "ota.h"
 #include "radio_diag.h"
 #include "esp_http_server.h"
+#include "esp_app_desc.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -115,6 +120,8 @@ static esp_err_t get_root(httpd_req_t *req)
      *   %s  peer_ip      (info bar, or "not set")
      *   %s  ssid_stored  (SSID input value)
      *   %s  peer_ip      (peer IP input value)
+     *   %s  app version  (firmware tab)
+     *   %s  build ID     (firmware tab)
      *   %s  IDF version  (firmware tab)
      */
     static const char html_fmt[] =
@@ -209,28 +216,30 @@ static esp_err_t get_root(httpd_req_t *req)
         "<div id='p2' class='pane'>"
           "<table style='width:100%%;border-collapse:collapse;font-size:13px;'>"
             "<tr><td style='color:#9ca3af;padding:6px 0;width:120px'>Version</td>"
-                "<td><b style='color:#60a5fa'>" FW_VERSION "</b></td></tr>"
-            "<tr><td style='color:#9ca3af;padding:6px 0'>Built</td>"
-                "<td>" __DATE__ " " __TIME__ "</td></tr>"
+                "<td><b style='color:#60a5fa'>%s</b></td></tr>"
+            "<tr><td style='color:#9ca3af;padding:6px 0'>Build ID</td>"
+                "<td>%s</td></tr>"
             "<tr><td style='color:#9ca3af;padding:6px 0'>ESP-IDF</td>"
                 "<td>%s</td></tr>"
           "</table>"
           "<hr style='border-color:#374151;margin:14px 0'>"
           "<p style='font-size:13px;color:#9ca3af;margin-bottom:10px'>"
-            "Upload a new <code style='color:#a3e635'>.bin</code> file to flash the device over WiFi."
+            "Upload a new <code style='color:#a3e635'>zigbridge.bin</code> to update the device over WiFi."
           "</p>"
-          "<form action='/ota' method='post' enctype='multipart/form-data'>"
+          "<div>"
             "<label>Firmware file</label>"
-            "<input type='file' name='fw' accept='.bin'"
+            "<input type='file' id='fw' accept='.bin'"
                    " style='width:100%%;padding:8px;background:#111827;"
                    "border:1px solid #374151;color:#d1d5db;"
                    "border-radius:4px;font-size:13px;box-sizing:border-box;'>"
-            "<button type='submit' class='btn save' style='margin-top:12px'>"
+            "<button id='fb' class='btn save' style='margin-top:12px' onclick='up()'>"
               "&#8593; Upload &amp; Flash"
             "</button>"
-          "</form>"
+          "</div>"
+          "<p id='fm' style='font-size:13px;margin-top:10px'></p>"
           "<p style='font-size:11px;color:#6b7280;margin-top:8px'>"
-            "OTA update not yet implemented &ndash; upload will have no effect."
+            "Settings and the Zigbee network are kept. If the new firmware does not work, "
+            "the previous one returns by itself after five minutes."
           "</p>"
         "</div>"
         /* ── LED Mapping tab ── */
@@ -322,6 +331,17 @@ static esp_err_t get_root(httpd_req_t *req)
           "setTimeout(st,3000);"
         "}"
         "st();"
+        "function up(){"
+          "var f=document.getElementById('fw').files[0],m=document.getElementById('fm'),"
+              "b=document.getElementById('fb'),x=new XMLHttpRequest();"
+          "if(!f){m.textContent='Choose a file first';return;}"
+          "b.disabled=true;"
+          "x.open('POST','/ota');x.setRequestHeader('X-Zigbridge','ota');"
+          "x.upload.onprogress=function(e){m.textContent=Math.round(100*e.loaded/e.total)+' %%';};"
+          "x.onload=function(){m.textContent=x.responseText;b.disabled=false;};"
+          "x.onerror=function(){m.textContent='Connection lost, try again';b.disabled=false;};"
+          "x.send(f);"
+        "}"
         "function clearTerm(){document.getElementById('term').textContent='';}"
         "async function setDbg(en){"
           "await fetch('/debug?en='+(en?'1':'0'),{method:'POST'});"
@@ -329,7 +349,7 @@ static esp_err_t get_root(httpd_req_t *req)
         "</script></body></html>";
 
     size_t buf_size = sizeof(html_fmt) + sizeof(my_ip) + sizeof(ssid_stored)
-                      + 2 * sizeof(peer_ip) + 32;
+                      + 2 * sizeof(peer_ip) + 64;
     char *page = malloc(buf_size);
     if (!page) {
         httpd_resp_send_500(req);
@@ -340,6 +360,8 @@ static esp_err_t get_root(httpd_req_t *req)
              peer_ip[0] ? peer_ip : "not set",
              ssid_stored,
              peer_ip,
+             esp_app_get_description()->version,
+             esp_app_get_elf_sha256_str(),
              esp_get_idf_version());
 
     httpd_resp_set_type(req, "text/html; charset=utf-8");
@@ -440,24 +462,6 @@ static esp_err_t post_reset(httpd_req_t *req)
 }
 
 /* ------------------------------------------------------------------ */
-/*  POST /ota  – firmware upload placeholder (not yet implemented)     */
-/* ------------------------------------------------------------------ */
-static esp_err_t post_ota(httpd_req_t *req)
-{
-    httpd_resp_set_type(req, "text/html; charset=utf-8");
-    httpd_resp_sendstr(req,
-        "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
-        "<style>body{font-family:sans-serif;text-align:center;padding:60px;"
-        "background:#111827;color:#e5e7eb}</style>"
-        "</head><body>"
-        "<h2>&#9888; OTA not yet implemented</h2>"
-        "<p>Firmware upload will be enabled in a future release.</p>"
-        "<p><a href='/' style='color:#60a5fa'>&#8592; Back</a></p>"
-        "</body></html>");
-    return ESP_OK;
-}
-
-/* ------------------------------------------------------------------ */
 /*  GET /logs  – stream buffered log output to browser                 */
 /* ------------------------------------------------------------------ */
 static esp_err_t get_logs(httpd_req_t *req)
@@ -522,6 +526,63 @@ static esp_err_t get_status(httpd_req_t *req)
 }
 
 /* ------------------------------------------------------------------ */
+/*  /link and /ping  – state and test of the tunnel                     */
+/* ------------------------------------------------------------------ */
+static esp_err_t send_text(httpd_req_t *req, const char *text)
+{
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
+    return httpd_resp_sendstr(req, text);
+}
+
+static esp_err_t get_link(httpd_req_t *req)
+{
+    char                 text[360];
+    zigbee_status_t      zb;
+    udp_comm_stats_t     u;
+    zb_vlink_nwk_state_t nwk;
+
+    udp_comm_get_stats(&u);
+    int n = snprintf(text, sizeof(text),
+                     "link=%s peer_confirms=%s last_packet_ms=%ld\n"
+                     "sent=%lu repeated=%lu lost=%lu received_twice=%lu slowest_ms=%lu queued=%lu\n",
+                     zb_vlink_is_link_up() ? "UP" : "down", u.peer_acks ? "yes" : "no",
+                     (long)u.silent_ms, (unsigned long)u.sent, (unsigned long)u.retries,
+                     (unsigned long)u.lost, (unsigned long)u.duplicates,
+                     (unsigned long)u.slowest_ms, (unsigned long)u.queued);
+    if (zigbee_get_status(&zb) && n > 0 && (size_t)n < sizeof(text)) {
+        zb_vlink_get_nwk_state(&nwk);
+        snprintf(text + n, sizeof(text) - n, "neighbour=%s age=%u cost=%u coordinator_via=0x%04x\n",
+                 nwk.peer_is_neighbour ? "yes" : "no", nwk.peer_age, nwk.peer_cost,
+                 nwk.coordinator_via);
+    }
+    return send_text(req, text);
+}
+
+static esp_err_t post_link(httpd_req_t *req)
+{
+    char query[32] = { 0 }, loss[8] = { 0 }, secs[8] = { 0 };
+    httpd_req_get_url_query_str(req, query, sizeof(query));
+    if (httpd_query_key_value(query, "loss", loss, sizeof(loss)) == ESP_OK) {
+        httpd_query_key_value(query, "secs", secs, sizeof(secs));
+        long p = strtol(loss, NULL, 10), s = strtol(secs, NULL, 10);
+        udp_comm_simulate_loss(p < 0 ? 0 : p > 100 ? 100 : (uint8_t)p,
+                               s < 0 ? 0 : s > 600 ? 600 : (uint32_t)s);
+    }
+    return get_link(req);
+}
+
+static esp_err_t get_ping(httpd_req_t *req)
+{
+    char text[48];
+    int  ms = zigbee_ping_coordinator();
+    if (ms >= 0) snprintf(text, sizeof(text), "ok %d ms\n", ms);
+    else         snprintf(text, sizeof(text), "no answer\n");
+    return send_text(req, text);
+}
+
+/* ------------------------------------------------------------------ */
 /*  /radio  – 802.15.4 reception statistics                             */
 /* ------------------------------------------------------------------ */
 static esp_err_t get_radio(httpd_req_t *req)
@@ -567,7 +628,8 @@ static esp_err_t post_debug(httpd_req_t *req)
 void start_webserver(void)
 {
     httpd_config_t cfg   = HTTPD_DEFAULT_CONFIG();
-    cfg.max_uri_handlers = 16;
+    cfg.max_uri_handlers = 24;
+    cfg.stack_size       = 10240;     /* /ping runs the Zigbee stack */
     cfg.lru_purge_enable = true;
 
     httpd_handle_t server = NULL;
@@ -581,7 +643,11 @@ void start_webserver(void)
     httpd_uri_t u_reset = { .uri = "/reset", .method = HTTP_POST, .handler = post_reset };
     httpd_uri_t u_logs  = { .uri = "/logs",  .method = HTTP_GET,  .handler = get_logs   };
     httpd_uri_t u_debug = { .uri = "/debug", .method = HTTP_POST, .handler = post_debug };
-    httpd_uri_t u_ota   = { .uri = "/ota",   .method = HTTP_POST, .handler = post_ota   };
+    httpd_uri_t u_ota   = { .uri = "/ota",   .method = HTTP_POST, .handler = ota_upload_handler };
+    httpd_uri_t u_ota_i = { .uri = "/ota",   .method = HTTP_GET,  .handler = ota_info_handler   };
+    httpd_uri_t u_link  = { .uri = "/link",  .method = HTTP_GET,  .handler = get_link   };
+    httpd_uri_t u_loss  = { .uri = "/link",  .method = HTTP_POST, .handler = post_link  };
+    httpd_uri_t u_ping  = { .uri = "/ping",  .method = HTTP_GET,  .handler = get_ping   };
     httpd_uri_t u_stat  = { .uri = "/status", .method = HTTP_GET, .handler = get_status };
 
     httpd_uri_t u_radio_get = { .uri = "/radio", .method = HTTP_GET,  .handler = get_radio  };
@@ -600,6 +666,10 @@ void start_webserver(void)
     httpd_register_uri_handler(server, &u_logs);
     httpd_register_uri_handler(server, &u_debug);
     httpd_register_uri_handler(server, &u_ota);
+    httpd_register_uri_handler(server, &u_ota_i);
+    httpd_register_uri_handler(server, &u_link);
+    httpd_register_uri_handler(server, &u_loss);
+    httpd_register_uri_handler(server, &u_ping);
     httpd_register_uri_handler(server, &u_stat);
     httpd_register_uri_handler(server, &u_radio_get);
     httpd_register_uri_handler(server, &u_radio_set);

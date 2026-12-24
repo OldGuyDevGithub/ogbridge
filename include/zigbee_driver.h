@@ -34,6 +34,11 @@ void zigbee_factory_reset(void);
  *  Returns false if the stack is not running or busy. */
 bool zigbee_get_status(zigbee_status_t *st);
 
+/** Ask the coordinator for a sign of life, through the mesh and the tunnel.
+ *  Returns the time in ms, or -1 without an answer.  Blocks up to 15 s; call
+ *  from one task only, with 8 KB of stack or more. */
+int zigbee_ping_coordinator(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -3,7 +3,8 @@
  *
  * Boot logic:
  *   No NVS config      → AP mode "zigbridge-XXXXXX" (open, 192.168.4.1)
- *   NVS has config     → STA mode; tries 10 times, falls back to AP on failure
+ *   NVS has config     → STA mode; tries 10 times, falls back to AP on failure,
+ *                        restarts every 5 min to try again
  *   STA connected      → webserver stays running on the STA IP
  *
  * Key design points:
@@ -23,6 +24,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -35,6 +37,7 @@ static const char *TAG = "WiFi";
 #define BIT_STA_FAIL    BIT2
 #define MAX_RETRIES     10      /* then fall back to AP; weak links need several tries */
 #define CONNECT_WAIT_MS 60000   /* overall limit for the first connection */
+#define AP_RETRY_MS     300000  /* fallback AP: try the router again after this time */
 
 static EventGroupHandle_t s_evg;
 static int                s_retries   = 0;
@@ -180,6 +183,22 @@ static void log_scan(const char *wanted)
 }
 
 /* ------------------------------------------------------------------ */
+/*  After a power cut the router may need longer to boot than we do.    */
+/*  The setup AP must not be the end then: restart and try again,       */
+/*  unless somebody is using it.                                        */
+/* ------------------------------------------------------------------ */
+static void ap_retry_task(void *pv)
+{
+    wifi_sta_list_t clients;
+    do {
+        vTaskDelay(pdMS_TO_TICKS(AP_RETRY_MS));
+    } while (esp_wifi_ap_get_sta_list(&clients) == ESP_OK && clients.num > 0);
+    ESP_LOGW(TAG, "Trying the router again");
+    vTaskDelay(pdMS_TO_TICKS(200));
+    esp_restart();
+}
+
+/* ------------------------------------------------------------------ */
 /*  STA mode                                                            */
 /* ------------------------------------------------------------------ */
 static void start_sta_mode(const char *ssid, const char *password)
@@ -237,7 +256,7 @@ static void start_sta_mode(const char *ssid, const char *password)
         ESP_LOGE(TAG, "Could not connect to '%s' after %d attempts",
                  ssid, MAX_RETRIES);
         log_scan(ssid);
-        ESP_LOGW(TAG, "Credentials ignored – opening setup AP");
+        ESP_LOGW(TAG, "Opening the setup AP, next try in %d min", AP_RETRY_MS / 60000);
         esp_wifi_stop();
 
         /* Destroy the STA netif before creating the AP netif */
@@ -247,6 +266,7 @@ static void start_sta_mode(const char *ssid, const char *password)
         }
 
         start_ap_mode();
+        xTaskCreate(ap_retry_task, "ap_retry", 3072, NULL, 1, NULL);
     }
 }
 

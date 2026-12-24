@@ -5,10 +5,17 @@ CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
 
 # ── Partition table ───────────────────────────────────────────────────
-# Custom table: 2 MB factory app + zb_nvs partition for the Zigbee stack.
+# Custom table: two apps for updates over WiFi + zb_nvs for the Zigbee stack.
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_PARTITION_TABLE_OFFSET=0x8000
+
+# ── Updates over WiFi ─────────────────────────────────────────────────
+# A new firmware that does not confirm itself (main/ota.c) is taken back.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+# Writing to flash stops all code in flash for up to 50 ms.  Keep receiving
+# from the H2 meanwhile, a lost answer would restart the board.
+CONFIG_UART_ISR_IN_IRAM=y
 
 # ── Zigbee (esp-zigbee-lib 2.x) ───────────────────────────────────────
 # Router-capable build, 802.15.4 radio in an ESP32-H2 connected by UART

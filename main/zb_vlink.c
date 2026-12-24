@@ -22,6 +22,8 @@
 #include "esp_zigbee.h"
 #include "ezbee/platform/radio.h"
 #include "ezbee/tasklet.h"
+#include "ezbee/nwk.h"
+#include "ezbee/test_utils.h"
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -129,15 +131,15 @@ ezb_err_t __wrap_ezb_plat_radio_transmit(ezb_radio_frame_t *frame)
         return __real_ezb_plat_radio_transmit(frame);   /* air as well */
     }
 
-    /* Tunnel only: mimic the native port, completion follows from the
-     * vlink TX task once the datagram has been handed to the IP stack. */
+    /* Tunnel only: mimic the radio port, completion follows from the vlink
+     * TX task once the transport has accepted the frame. */
     s_stats.tx_unicast++;
     ezb_plat_radio_transmit_started(frame);
     return EZB_ERR_NONE;
 }
 
 /* ------------------------------------------------------------------ */
-/*  TX task – sends datagrams, completes tunnel-only transmissions      */
+/*  TX task – hands frames to the transport, completes tunnel-only TX    */
 /* ------------------------------------------------------------------ */
 static void vlink_tx_task(void *pv)
 {
@@ -290,6 +292,56 @@ void zb_vlink_set_peer(uint16_t short_addr, const uint8_t ext_addr[8])
     if (changed) {
         ESP_LOGI(TAG, "peer is 0x%04x", short_addr);
     }
+}
+
+static bool find_neighbour(uint16_t short_addr, ezb_nwk_neighbor_info_t *nb)
+{
+    ezb_nwk_info_iterator_t it = EZB_NWK_INFO_ITERATOR_INIT;
+    while (ezb_nwk_get_next_neighbor(&it, nb) == EZB_ERR_NONE) {
+        if (nb->short_addr == short_addr) return true;
+    }
+    return false;
+}
+
+void zb_vlink_keep_neighbour(void)
+{
+    uint16_t peer;
+    if (!s_link_up || !zb_vlink_get_peer(&peer)) return;
+
+    ezb_nwk_neighbor_info_t nb;
+    bool lost = false;
+    esp_zigbee_lock_acquire(portMAX_DELAY);
+    if (ezb_bdb_dev_joined() && find_neighbour(peer, &nb)) {
+        lost = nb.outgoing_cost == 0;
+        if (lost || nb.age > 1) ezb_nwk_set_neighbor_info(peer, 0, 1, 1);
+    }
+    esp_zigbee_lock_release();
+    if (lost) ESP_LOGI(TAG, "peer is a neighbour again");
+}
+
+void zb_vlink_get_nwk_state(zb_vlink_nwk_state_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    out->coordinator_via = 0xFFFF;
+
+    uint16_t peer;
+    bool     known = zb_vlink_get_peer(&peer);
+    esp_zigbee_lock_acquire(portMAX_DELAY);
+    ezb_nwk_neighbor_info_t nb;
+    if (known && find_neighbour(peer, &nb)) {
+        out->peer_is_neighbour = true;
+        out->peer_age          = nb.age;
+        out->peer_cost         = nb.outgoing_cost;
+    }
+    if (find_neighbour(0x0000, &nb) && nb.outgoing_cost) out->coordinator_via = 0x0000;
+    ezb_nwk_info_iterator_t it = EZB_NWK_INFO_ITERATOR_INIT;
+    ezb_nwk_route_info_t    r;
+    while (ezb_nwk_get_next_route(&it, &r) == EZB_ERR_NONE) {
+        if (r.dest_addr == 0x0000 && r.flags.status == EZB_NWK_ROUTE_STATE_ACTIVE) {
+            out->coordinator_via = r.next_hop_addr;
+        }
+    }
+    esp_zigbee_lock_release();
 }
 
 bool zb_vlink_get_peer(uint16_t *short_addr)

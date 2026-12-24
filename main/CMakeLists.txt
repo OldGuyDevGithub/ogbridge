@@ -9,6 +9,7 @@ idf_component_register(
         "zb_vlink.c"
         "radio_diag.c"
         "crash_note.c"
+        "ota.c"
         "rcp_src_match.c"
         "led_status.c"
         "log_sink.c"
@@ -21,6 +22,9 @@ idf_component_register(
         esp_netif
         esp_event
         esp_http_server
+        app_update
+        esp_app_format
+        bootloader_support
         lwip
         driver
         esp_timer

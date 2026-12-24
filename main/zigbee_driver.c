@@ -29,6 +29,7 @@
 #include "esp_log.h"
 #include "driver/uart.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <string.h>
 
@@ -392,6 +393,47 @@ void zigbee_factory_reset(void)
         esp_zigbee_factory_reset();          /* clears datasets, restarts */
     }
     nvs_flash_erase_partition(ZIGBEE_STORAGE_PARTITION);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Ping: a node descriptor request, every Zigbee device answers it     */
+/* ------------------------------------------------------------------ */
+#define PING_WAIT_MS  15000
+
+static SemaphoreHandle_t s_ping_done;
+static uint32_t          s_ping_id;
+static bool              s_ping_ok;
+
+static void ping_cb(const ezb_zdo_node_desc_req_result_t *result, void *user_ctx)
+{
+    if ((uint32_t)(uintptr_t)user_ctx != s_ping_id) return;     /* a late answer */
+    s_ping_ok = result->error == EZB_ERR_NONE && result->rsp;
+    xSemaphoreGive(s_ping_done);
+}
+
+int zigbee_ping_coordinator(void)
+{
+    if (!s_started) return -1;
+    if (!s_ping_done) s_ping_done = xSemaphoreCreateBinary();
+    if (!s_ping_done) return -1;
+
+    esp_zigbee_lock_acquire(portMAX_DELAY);
+    xSemaphoreTake(s_ping_done, 0);
+    s_ping_id++;
+    ezb_zdo_node_desc_req_t req = {
+        .dst_nwk_addr = 0x0000,
+        .field        = { .nwk_addr_of_interest = 0x0000 },
+        .cb           = ping_cb,
+        .user_ctx     = (void *)(uintptr_t)s_ping_id,
+    };
+    int64_t t0     = esp_timer_get_time();
+    bool    queued = ezb_bdb_dev_joined() && ezb_zdo_node_desc_req(&req) == EZB_ERR_NONE;
+    esp_zigbee_lock_release();
+
+    if (!queued || xSemaphoreTake(s_ping_done, pdMS_TO_TICKS(PING_WAIT_MS)) != pdTRUE || !s_ping_ok) {
+        return -1;
+    }
+    return (int)((esp_timer_get_time() - t0) / 1000);
 }
 
 bool zigbee_get_status(zigbee_status_t *st)

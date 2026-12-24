@@ -18,6 +18,7 @@
 #include "zigbee_driver.h"
 #include "radio_diag.h"
 #include "crash_note.h"
+#include "ota.h"
 #include "udp_comm.h"
 #include "webserver.h"
 #include "button.h"
@@ -138,4 +139,5 @@ void app_main(void)
 
     /* Last, so the boot messages do not push it out of the log buffer */
     crash_note_log();
+    ota_check_start();
 }

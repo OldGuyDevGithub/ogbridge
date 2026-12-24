@@ -27,14 +27,15 @@
 extern "C" {
 #endif
 
-/** Transport send hook: send one PSDU (without FCS) to the peer.
- *  Called from the vlink TX task, may block briefly.  Return true on success. */
+/** Transport send hook: accept one PSDU (without FCS) for delivery to the peer.
+ *  Called from the vlink TX task.  Must return at once, the stack sends nothing
+ *  else meanwhile.  Return false if the frame cannot be taken. */
 typedef bool (*zb_vlink_send_fn_t)(const uint8_t *psdu, uint8_t len);
 
 typedef struct {
     uint32_t tx_unicast;     /**< frames sent to the peer only via the tunnel   */
     uint32_t tx_broadcast;   /**< broadcasts copied into the tunnel             */
-    uint32_t tx_fail;        /**< tunnel send failures                          */
+    uint32_t tx_fail;        /**< frames the transport did not take             */
     uint32_t tx_queue_full;  /**< frames that fell back to air (queue full)     */
     uint32_t rx_injected;    /**< frames handed to the stack                    */
     uint32_t rx_dropped;     /**< frames rejected by the address/PAN filter     */
@@ -52,6 +53,21 @@ bool zb_vlink_is_link_up(void);
 /** Peer identity (from its HELLO messages). */
 void zb_vlink_set_peer(uint16_t short_addr, const uint8_t ext_addr[8]);
 bool zb_vlink_get_peer(uint16_t *short_addr);
+
+/** Call on every sign of life from the peer.  The Zigbee stack drops a router,
+ *  and all routes through it, after 45 s without its link status broadcast.
+ *  After an outage of the tunnel it would take up to a minute until both know
+ *  each other again; this puts the peer back into the neighbour table at once. */
+void zb_vlink_keep_neighbour(void);
+
+typedef struct {
+    bool     peer_is_neighbour;
+    uint8_t  peer_age;           /**< missed link status broadcasts of the peer */
+    uint8_t  peer_cost;          /**< 0 = not usable                            */
+    uint16_t coordinator_via;    /**< next hop to the coordinator, 0xFFFF = none */
+} zb_vlink_nwk_state_t;
+
+void zb_vlink_get_nwk_state(zb_vlink_nwk_state_t *out);
 
 /** Hand a PSDU (without FCS) received from the peer to the local stack.
  *  Call from a normal task (takes the Zigbee lock), never from an ISR. */
