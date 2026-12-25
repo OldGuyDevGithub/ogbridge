@@ -1,3 +1,5 @@
+<img src=".github/logo.svg" width="96" alt="">
+
 # OG Bridge
 
 Extend a Zigbee network over WiFi using two bridges, each made of an ESP32-C6 and an ESP32-H2.  
