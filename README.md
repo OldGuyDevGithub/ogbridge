@@ -161,8 +161,11 @@ zigbridge/
 
 ## License
 
-Copyright (c) 2026 OldGuyDevelopment. All rights reserved.
+Copyright (c) 2026 OldGuyDevelopment
 
-This software is proprietary. Copying, changing, distributing or selling it, or devices with it, needs written permission from OldGuyDevelopment.
+- **Firmware, converter and documentation:** [PolyForm Noncommercial 1.0.0](LICENSE.md). Private use, building it yourself and changing it are free.
+- **Case files** in [`case/`](case/README.md): [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
+- **Not allowed without written permission:** selling this software or devices with it, or any other commercial use.
+- **Name and logos** of ZigBridge and OldGuyDevelopment are not covered by these licenses.
 
-It uses third-party components under their own licenses, among them ESP-IDF, esp-zigbee-lib and led_strip by Espressif (Apache 2.0) and OpenThread (BSD 3-Clause) in the H2 radio firmware.
+Third-party components keep their own licenses, among them ESP-IDF, esp-zigbee-lib and led_strip by Espressif (Apache 2.0) and OpenThread (BSD 3-Clause) in the H2 radio firmware.

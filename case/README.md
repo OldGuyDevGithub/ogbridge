@@ -59,3 +59,7 @@ Open `zigbridge_c6_h2_case.scad` in [OpenSCAD](https://openscad.org/), adjust th
 ## Older case for a C6 alone
 
 `zigbridge_case.scad` and its STL files fit an ESP32-C6-DevKitC-1 without pin headers and without an H2 radio. The current firmware needs the H2, so this case is only kept for reference ([picture](preview.png)).
+
+## License
+
+Copyright (c) 2026 OldGuyDevelopment, [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): print and change it for yourself, share it with the name of the author under the same license, do not sell it. The logos are not covered by this license.
