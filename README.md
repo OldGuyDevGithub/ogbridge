@@ -1,10 +1,10 @@
-# zigbridge
+# OG Bridge
 
 Extend a Zigbee network over WiFi using two bridges, each made of an ESP32-C6 and an ESP32-H2.  
 Each bridge joins your existing Zigbee network as a router. The two bridges act as **direct radio neighbours over UDP** (a "virtual link"), which stretches the Zigbee mesh across any WiFi-connected locations. Routing and security stay with the Zigbee stack. See [VIRTUAL_LINK.md](VIRTUAL_LINK.md).
 
 ```
-Zigbee device ──► H2+C6 (zigbridge B) ══UDP/WiFi══ C6+H2 (zigbridge A) ──► Zigbee2MQTT coordinator
+Zigbee device ──► H2+C6 (OG Bridge B) ══UDP/WiFi══ C6+H2 (OG Bridge A) ──► Zigbee2MQTT coordinator
 ```
 
 ---
@@ -28,7 +28,7 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 
 ## Features
 
-- **WiFi setup portal** – on first boot the board opens an AP (`zigbridge-XXXXXX`). Connect and open `http://192.168.4.1` to enter your home WiFi credentials and the peer ESP's IP address.
+- **WiFi setup portal** – on first boot the board opens an AP (`ogbridge-XXXXXX`). Connect and open `http://192.168.4.1` to enter your home WiFi credentials and the peer ESP's IP address.
 - **Web UI always available** – once connected to your router the config page is reachable at the board's local IP.
 - **Zigbee router** – joins an existing network (does not create its own); esp-zigbee-lib 2.x (no ZBOSS).
 - **Virtual link** – MAC frames for the peer go over UDP, broadcasts go over the air and UDP. Only the configured peer IP is accepted.
@@ -79,10 +79,10 @@ If the build stops with "The external ESP32-H2 radio is required", delete the ol
 
 ### Update over WiFi
 
-In the web UI, tab **Firmware**: choose `build/zigbridge.bin` and upload it. Or:
+In the web UI, tab **Firmware**: choose `build/ogbridge.bin` and upload it. Or:
 
 ```bash
-curl -H "X-Zigbridge: ota" --data-binary @build/zigbridge.bin http://<board-ip>/ota
+curl -H "X-OGBridge: ota" --data-binary @build/ogbridge.bin http://<board-ip>/ota
 ```
 
 - Settings and the Zigbee network are kept. The tunnel is down for about 15 seconds.
@@ -96,9 +96,9 @@ curl -H "X-Zigbridge: ota" --data-binary @build/zigbridge.bin http://<board-ip>/
 ## First-time setup
 
 1. Flash the firmware and connect the H2.
-2. Connect your phone or PC to the `zigbridge-XXXXXX` WiFi network (open, no password).
+2. Connect your phone or PC to the `ogbridge-XXXXXX` WiFi network (open, no password).
 3. Open `http://192.168.4.1` in a browser.
-4. Enter your home WiFi SSID, password, and the IP address of the peer zigbridge ESP.
+4. Enter your home WiFi SSID, password, and the IP address of the peer OG Bridge ESP.
 5. Click **Save & Restart** – the board reboots and connects to your router.
 6. In Zigbee2MQTT → click **Permit join (All)**.
 7. Hold the button for **5 seconds** – the board scans and joins the Zigbee network.
@@ -129,9 +129,9 @@ Tunnel and Tunnel problem are reported at once, all values every 5 minutes; the 
 
 ### Optional: device picture and German names in Zigbee2MQTT
 
-Without help Zigbee2MQTT shows a generic picture and calls the properties `binary_input_1`, `analog_input_1` and so on. The included converter adds the zigbridge picture, German names and the properties `tunnel` (`aktiv` / `inaktiv`), `tunnel_problem`, `missed_messages`, `wifi_signal`, `lost_packets`, `tunnel_delay` and `uptime`:
+Without help Zigbee2MQTT shows a generic picture and calls the properties `binary_input_1`, `analog_input_1` and so on. The included converter adds the OG Bridge picture, German names and the properties `tunnel` (`aktiv` / `inaktiv`), `tunnel_problem`, `missed_messages`, `wifi_signal`, `lost_packets`, `tunnel_delay` and `uptime`:
 
-In Zigbee2MQTT (not in Home Assistant) open **Settings → Dev console → External converters**; in a narrow window only symbols are shown, the dev console is the bug. Create a converter named `zigbridge.mjs` and paste the content of [`z2m_converter/zigbridge.mjs`](z2m_converter/zigbridge.mjs). Or copy the file to the folder `external_converters` next to the `configuration.yaml` of Zigbee2MQTT and restart it. If external converters are turned off, set `enable_external_js: true` under `advanced`.
+In Zigbee2MQTT (not in Home Assistant) open **Settings → Dev console → External converters**; in a narrow window only symbols are shown, the dev console is the bug. Create a converter named `ogbridge.mjs` and paste the content of [`z2m_converter/ogbridge.mjs`](z2m_converter/ogbridge.mjs). Or copy the file to the folder `external_converters` next to the `configuration.yaml` of Zigbee2MQTT and restart it. If external converters are turned off, set `enable_external_js: true` under `advanced`.
 
 It is needed once and applies to every bridge, also to those that join later. Names can be changed in `VALUES` in the file.
 
@@ -140,7 +140,7 @@ It is needed once and applies to every bridge, also to those that join later. Na
 ## Project structure
 
 ```
-zigbridge/
+ogbridge/
 ├── main/               – Application source (C)
 │   ├── main.c          – Boot sequence
 │   ├── wifi.c          – AP/STA WiFi with fallback
@@ -164,6 +164,12 @@ zigbridge/
 
 ---
 
+## Support
+
+If OG Bridge helps you, you can buy me a coffee: [Ko-fi](https://ko-fi.com/oldguydevelopment) or [Buy Me a Coffee](https://www.buymeacoffee.com/oldguydevelopment). It is voluntary, building your own stays free.
+
+---
+
 ## License
 
 Copyright (c) 2026 OldGuyDevelopment
@@ -171,6 +177,6 @@ Copyright (c) 2026 OldGuyDevelopment
 - **Firmware, converter and documentation:** [PolyForm Noncommercial 1.0.0](LICENSE.md). Private use, building it yourself and changing it are free.
 - **Case files** in [`case/`](case/README.md): [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
 - **Not allowed without written permission:** selling this software or devices with it, or any other commercial use.
-- **Name and logos** of ZigBridge and OldGuyDevelopment are not covered by these licenses.
+- **Name and logos** of OG Bridge and OldGuyDevelopment are not covered by these licenses.
 
 Third-party components keep their own licenses, among them ESP-IDF, esp-zigbee-lib and led_strip by Espressif (Apache 2.0) and OpenThread (BSD 3-Clause) in the H2 radio firmware.

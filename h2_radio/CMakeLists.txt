@@ -9,4 +9,4 @@ set(EXTRA_COMPONENT_DIRS "${OT_RCP}/main")
 set(SDKCONFIG_DEFAULTS "${OT_RCP}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-project(zigbridge_h2_radio)
+project(ogbridge_h2_radio)

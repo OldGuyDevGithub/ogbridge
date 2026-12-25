@@ -5,7 +5,7 @@
 /**
  * zb_vlink  –  Zigbee "virtual link" over an IP transport
  *
- * Makes the peer zigbridge appear to the local Zigbee stack as an ordinary
+ * Makes the peer OG Bridge appear to the local Zigbee stack as an ordinary
  * one-hop radio neighbour.  It hooks the radio platform API of
  * esp-zigbee-lib 2.x (link option -Wl,--wrap=ezb_plat_radio_transmit):
  *

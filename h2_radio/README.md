@@ -1,6 +1,6 @@
 # ESP32-H2 as Zigbee radio
 
-Each zigbridge consists of two boards:
+Each OG Bridge consists of two boards:
 
 - **ESP32-C6**: WiFi, tunnel, Zigbee stack, web UI (firmware in the main folder)
 - **ESP32-H2**: only the Zigbee radio (firmware from this folder)

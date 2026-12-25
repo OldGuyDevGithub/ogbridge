@@ -24,7 +24,7 @@ static const char *TAG = "STATUS";
 /* Zigbee2MQTT and ZHA create an entity for every Binary Input and Analog Input
  * cluster on their own and name it after the description.  An endpoint holds
  * one of each, so the values are spread over several endpoints.
- * z2m_converter/zigbridge.mjs relies on the same numbers. */
+ * z2m_converter/ogbridge.mjs relies on the same numbers. */
 enum {
     VAL_TUNNEL = 0,         /* the peer is heard                       */
     VAL_PROBLEM,            /* down, or frames were lost just now      */

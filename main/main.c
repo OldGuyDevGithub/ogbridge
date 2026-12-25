@@ -1,7 +1,7 @@
 // Copyright (c) 2026 OldGuyDevelopment
 
 /**
- * main.c  –  zigbridge  (ESP32-C6 Zigbee-WLAN Gateway)
+ * main.c  –  OG Bridge  (ESP32-C6 Zigbee-WLAN Gateway)
  */
 
 #include <stdio.h>
@@ -66,7 +66,7 @@ void app_main(void)
     /* ── Print a very visible banner immediately on boot ── */
     printf("\n\n");
     printf("=========================================\n");
-    printf("  zigbridge  –  ESP32-C6 Zigbee Gateway  \n");
+    printf("  OG Bridge  –  ESP32-C6 Zigbee Gateway  \n");
     printf("=========================================\n\n");
 
     /* Chip info (confirms firmware actually runs) */
@@ -132,7 +132,7 @@ void app_main(void)
     ESP_LOGI(TAG, "");
     ESP_LOGI(TAG, "Boot complete.");
     if (wifi_get_app_mode() == WIFI_APP_MODE_SETUP) {
-        ESP_LOGI(TAG, "  SETUP MODE: connect to 'zigbridge-XXXXXX' WiFi");
+        ESP_LOGI(TAG, "  SETUP MODE: connect to 'ogbridge-XXXXXX' WiFi");
         ESP_LOGI(TAG, "  then open http://192.168.4.1 to configure");
     } else {
         ESP_LOGI(TAG, "  LED green solid  = WiFi connected");

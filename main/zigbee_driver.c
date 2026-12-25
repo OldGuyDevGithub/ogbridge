@@ -5,7 +5,7 @@
  *
  * This device joins an EXISTING Zigbee network as a router.  It never forms
  * its own network.  Extending the network across WiFi is done by zb_vlink,
- * which makes the peer zigbridge a regular radio neighbour of this stack –
+ * which makes the peer OG Bridge a regular radio neighbour of this stack –
  * this file only runs a plain router.
  *
  * Join flow:
@@ -13,7 +13,7 @@
  *                                  -> REBOOT       (resume stored network)
  *   button       -> STEERING (scan + join), retried every 10 s on failure
  *
- * Router rejoin on reboot is disabled on purpose: the remote zigbridge
+ * Router rejoin on reboot is disabled on purpose: the remote OG Bridge
  * usually has no Zigbee neighbour in radio range, so a beacon-based rejoin
  * would fail.  It resumes the stored network and reaches the rest of the
  * mesh through the virtual link instead.
@@ -55,7 +55,7 @@ static const char *TAG = "ZIGBEE";
 
 /* ZCL character strings: first byte = length.  Must match the Z2M converter. */
 #define MANUFACTURER_NAME  "\x09" "OldGuyDev"
-#define MODEL_IDENTIFIER   "\x0c" "zigbridge-01"
+#define MODEL_IDENTIFIER   "\x0b" "ogbridge-01"
 
 static volatile bool      s_started = false;   /* lock exists, API usable */
 static esp_timer_handle_t s_retry_timer;

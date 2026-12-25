@@ -20,7 +20,7 @@ extern "C" {
 /** Start the check of a new firmware.  Call at the end of the boot. */
 void ota_check_start(void);
 
-/** POST /ota: body = zigbridge.bin, header "X-Zigbridge: ota" */
+/** POST /ota: body = ogbridge.bin, header "X-OGBridge: ota" */
 esp_err_t ota_upload_handler(httpd_req_t *req);
 
 /** GET /ota: version, partition and state of the running firmware */

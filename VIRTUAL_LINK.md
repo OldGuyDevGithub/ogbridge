@@ -1,8 +1,8 @@
-# Virtual link: how zigbridge extends a Zigbee network over WiFi
+# Virtual link: how OG Bridge extends a Zigbee network over WiFi
 
 ## Idea
 
-Two zigbridge boards join the **same** Zigbee network as ordinary routers.
+Two OG Bridge boards join the **same** Zigbee network as ordinary routers.
 Each board's Zigbee stack is made to believe that the other board is a
 **direct radio neighbour**. The MAC frames between the two boards travel
 over UDP/WiFi instead of over the air.
@@ -10,10 +10,10 @@ over UDP/WiFi instead of over the air.
 Because both stacks see a normal neighbour, everything above the MAC layer
 works unchanged and is handled by the Zigbee stack itself: routing, route
 discovery, link status, NWK/APS security, retries and end-device parenting.
-zigbridge only moves MAC frames. It does not interpret Zigbee traffic.
+OG Bridge only moves MAC frames. It does not interpret Zigbee traffic.
 
 ```
- Zigbee devices ~~air~~ [zigbridge B] ==UDP/WiFi== [zigbridge A] ~~air~~ coordinator (Z2M)
+ Zigbee devices ~~air~~ [OG Bridge B] ==UDP/WiFi== [OG Bridge A] ~~air~~ coordinator (Z2M)
                          router                     router
                          ^ peer is a 1-hop neighbour of A, and vice versa
 ```

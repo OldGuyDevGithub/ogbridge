@@ -10,7 +10,7 @@ extern "C" {
 #endif
 
 typedef enum {
-    WIFI_APP_MODE_SETUP  = 0,  /**< AP mode – broadcasting "zigbridge-XXXXXX" */
+    WIFI_APP_MODE_SETUP  = 0,  /**< AP mode – broadcasting "ogbridge-XXXXXX" */
     WIFI_APP_MODE_NORMAL = 1,  /**< STA mode – connected to the home router   */
 } wifi_app_mode_t;
 

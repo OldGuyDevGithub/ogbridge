@@ -78,7 +78,7 @@ static const char *check_image(const char *buf, size_t len)
         desc.magic_word != ESP_APP_DESC_MAGIC_WORD ||
         strncmp(desc.project_name, esp_app_get_description()->project_name,
                 sizeof(desc.project_name)) != 0) {
-        return "This is not the firmware of the zigbridge ESP32-C6 (use zigbridge.bin)";
+        return "This is not the firmware of the OG Bridge ESP32-C6 (use ogbridge.bin)";
     }
     ESP_LOGI(TAG, "Receiving version %.32s, built %.16s %.16s", desc.version, desc.date, desc.time);
     return NULL;
@@ -89,9 +89,9 @@ esp_err_t ota_upload_handler(httpd_req_t *req)
     /* A web page cannot send this header to us without asking first, and we
      * never agree.  So no foreign page can make a browser flash the board. */
     char hdr[8];
-    if (httpd_req_get_hdr_value_str(req, "X-Zigbridge", hdr, sizeof(hdr)) != ESP_OK ||
+    if (httpd_req_get_hdr_value_str(req, "X-OGBridge", hdr, sizeof(hdr)) != ESP_OK ||
         strcmp(hdr, "ota") != 0) {
-        return refuse(req, "403 Forbidden", "Header 'X-Zigbridge: ota' is missing");
+        return refuse(req, "403 Forbidden", "Header 'X-OGBridge: ota' is missing");
     }
 
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
@@ -162,7 +162,7 @@ static esp_ota_img_states_t running_state(void)
 
 esp_err_t ota_info_handler(httpd_req_t *req)
 {
-    /* The id is the start of the SHA-256 of zigbridge.elf, the only thing that
+    /* The id is the start of the SHA-256 of ogbridge.elf, the only thing that
      * differs between two builds of the same commit. */
     char id[9], line[128];
     esp_app_get_elf_sha256(id, sizeof(id));

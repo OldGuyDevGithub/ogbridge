@@ -4,7 +4,7 @@
  * wifi.c
  *
  * Boot logic:
- *   No NVS config      → AP mode "zigbridge-XXXXXX" (open, 192.168.4.1)
+ *   No NVS config      → AP mode "ogbridge-XXXXXX" (open, 192.168.4.1)
  *   NVS has config     → STA mode; tries 10 times, falls back to AP on failure,
  *                        restarts every 5 min to try again
  *   STA connected      → webserver stays running on the STA IP
@@ -122,7 +122,7 @@ static void start_ap_mode(void)
     uint8_t mac[6];
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
     char ssid[32];
-    snprintf(ssid, sizeof(ssid), "zigbridge-%02X%02X%02X",
+    snprintf(ssid, sizeof(ssid), "ogbridge-%02X%02X%02X",
              mac[3], mac[4], mac[5]);
 
     esp_netif_create_default_wifi_ap();

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 OldGuyDevelopment
 //
-// zigbridge case for an ESP32-C6 and an ESP32-H2 board soldered side by side
+// OG Bridge case for an ESP32-C6 and an ESP32-H2 board soldered side by side
 // onto a 5 x 7 cm perfboard.
 //
 // Two parts: a base with room for the pins below the perfboard and four
@@ -16,7 +16,7 @@
 // Axes: component side up, x = 0 left perfboard edge, y = 0 perfboard edge on
 // the USB side, antennas towards +y.  All values in mm.
 
-use <zigbridge_logo.scad>
+use <ogbridge_logo.scad>
 use <oldguydev_logo.scad>
 
 /* [What to show] */
@@ -249,8 +249,8 @@ module lettering() {
     label("JOIN", btn_boot);
     label("RESET", btn_rst);
     if (logo_h > 0) translate([perf_w / 2, 28.6]) {
-        offset(delta = grow) scale(logo_h) zigbridge_mark();
-        scale(logo_h * word_size) zigbridge_word();
+        offset(delta = grow) scale(logo_h) ogbridge_mark();
+        scale(logo_h * word_size) ogbridge_word();
     }
 }
 

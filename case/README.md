@@ -1,4 +1,4 @@
-# zigbridge case
+# OG Bridge case
 
 Two-part snap case for an ESP32-C6 and an ESP32-H2 board soldered side by side onto a 5 × 7 cm perfboard.
 Outside: 74.6 × 62.6 × 23.7 mm.
@@ -11,7 +11,7 @@ Outside: 74.6 × 62.6 × 23.7 mm.
 - `RESET` and `JOIN` press the RST and BOOT buttons of the C6 through two spring tongues in the lid, shaped like a lollipop. The plastic itself pushes them back.
 - The logo and the button names are engraved 0.6 mm deep. The company logo is raised on the floor, below the perfboard.
 
-> **Test-printed on 2026-12-25, fits one assembled unit.** The lettering on the lid was made larger afterwards, that lid has not been printed yet. Positions were measured in photos of these boards (about ±0.4 mm), so check the measurements below if yours are soldered differently.
+> **Test-printed on 2026-12-25, fits one assembled unit.** The lettering on the lid was changed afterwards (larger, new name), that lid has not been printed yet. Positions were measured in photos of these boards (about ±0.4 mm), so check the measurements below if yours are soldered differently.
 
 ## Check your board
 
@@ -35,7 +35,7 @@ Corner holes differ between perfboards. If the pegs do not fit, cut them off or 
 
 | Setting | Value |
 |---------|-------|
-| Files | `zigbridge_c6_h2_case_base.stl`, `zigbridge_c6_h2_case_lid.stl`, already in print position |
+| Files | `ogbridge_c6_h2_case_base.stl`, `ogbridge_c6_h2_case_lid.stl`, already in print position |
 | Material | PETG (tougher snaps) or PLA |
 | Nozzle / layer | 0.4 mm / 0.2 mm |
 | Walls | 3 |
@@ -56,11 +56,11 @@ Hold `JOIN` for 5 to 9 s to join or open the network, 10 to 30 s for a factory r
 
 ## Change the model
 
-Open `zigbridge_c6_h2_case.scad` in [OpenSCAD](https://openscad.org/), adjust the values at the top, set `part` to `base` or `lid`, render with F6 and export the STL with F7. Keep `zigbridge_logo.scad` and `oldguydev_logo.scad` in the same folder, they hold the outlines of the logos. `logo_h = 0` and `maker_w = 0` leave them out.
+Open `ogbridge_c6_h2_case.scad` in [OpenSCAD](https://openscad.org/), adjust the values at the top, set `part` to `base` or `lid`, render with F6 and export the STL with F7. Keep `ogbridge_logo.scad` and `oldguydev_logo.scad` in the same folder, they hold the outlines of the logos. `logo_h = 0` and `maker_w = 0` leave them out.
 
 ## Older case for a C6 alone
 
-`zigbridge_case.scad` and its STL files fit an ESP32-C6-DevKitC-1 without pin headers and without an H2 radio. The current firmware needs the H2, so this case is only kept for reference ([picture](preview.png)).
+`ogbridge_case.scad` and its STL files fit an ESP32-C6-DevKitC-1 without pin headers and without an H2 radio. The current firmware needs the H2, so this case is only kept for reference ([picture](preview.png)).
 
 ## License
 

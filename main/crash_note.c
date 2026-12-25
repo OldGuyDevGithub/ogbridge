@@ -4,7 +4,7 @@
  * crash_note.c  –  see crash_note.h
  *
  * Link option --wrap=esp_panic_handler, see CMakeLists.txt.
- * Decode the addresses with: riscv32-esp-elf-addr2line -pfiaC -e zigbridge.elf <addr...>
+ * Decode the addresses with: riscv32-esp-elf-addr2line -pfiaC -e ogbridge.elf <addr...>
  * They are collected by scanning the stack, so some may be leftovers.
  */
 
