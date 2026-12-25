@@ -68,8 +68,12 @@ slot_w    = 0.7;
 /* [Lettering] */
 logo_h    = 25;          // height of the logo; 0 = none
 engrave   = 0.6;         // depth; change the filament at this height for a second colour
-label_h   = 2.6;         // height of the button names
-grow      = 0.04;        // widens the grooves a little, they get narrower in print
+label_h   = 3.6;         // height of the button names
+label_gap = 1.1;         // space between their letters
+label_y   = -2.3;        // their centre, between the tongues and the USB side
+label_grow = 0.06;       // widens their grooves, those below 0.8 mm close up in print
+word_size = 1.22;        // size of the name below the bridge, 1 = as in the logo
+grow      = 0.04;        // widens the grooves of the bridge a little, they get narrower in print
 maker_w   = 67;          // width of the company logo on the floor below the perfboard; 0 = none
 maker_h   = 0.6;         // it is raised by this much; smaller than 67 mm its lines get too thin
 
@@ -235,26 +239,30 @@ module plunger(x) {
     translate([x, btn_y, z_all - tongue_t - 1]) cylinder(d1 = 4, d2 = 6, h = 1 + eps);
 }
 
+// Everything engraved in the lid, as an outline.
 module label(txt, x)
-    translate([x, -1.4, z_all - engrave]) linear_extrude(1)
-        offset(delta = grow) text(txt, size = label_h, font = "Liberation Sans:style=Bold",
-             halign = "center", valign = "center");
+    translate([x, label_y]) offset(delta = label_grow)
+        text(txt, size = label_h, font = "Liberation Sans:style=Bold",
+             halign = "center", valign = "center", spacing = label_gap);
 
-module logo()
-    translate([perf_w / 2, 28.6, z_all - engrave]) linear_extrude(1)
-        offset(delta = grow) scale(logo_h) zigbridge_logo();
+module lettering() {
+    label("JOIN", btn_boot);
+    label("RESET", btn_rst);
+    if (logo_h > 0) translate([perf_w / 2, 28.6]) {
+        offset(delta = grow) scale(logo_h) zigbridge_mark();
+        scale(logo_h * word_size) zigbridge_word();
+    }
+}
 
 module lid() {
     difference() {
         slab(z_lid, z_all, true);
         tongue_slot(btn_boot);
         tongue_slot(btn_rst);
-        label("JOIN", btn_boot);
-        label("RESET", btn_rst);
+        translate([0, 0, z_all - engrave]) linear_extrude(1) lettering();
         led_hole(led_c6, led_d);
         led_hole(led_h2, led_d);
         led_hole(led_pwr, led_pwr_d);
-        if (logo_h > 0) logo();
     }
     plunger(btn_boot);
     plunger(btn_rst);

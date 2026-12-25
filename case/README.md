@@ -11,7 +11,7 @@ Outside: 74.6 × 62.6 × 23.7 mm.
 - `RESET` and `JOIN` press the RST and BOOT buttons of the C6 through two spring tongues in the lid, shaped like a lollipop. The plastic itself pushes them back.
 - The logo and the button names are engraved 0.6 mm deep. The company logo is raised on the floor, below the perfboard.
 
-> **Not test-printed yet.** Positions were measured in photos of the assembled boards, with the 2.54 mm hole grid as the ruler (about ±0.4 mm). Check the measurements below first.
+> **Test-printed on 2026-12-25, fits one assembled unit.** The lettering on the lid was made larger afterwards, that lid has not been printed yet. Positions were measured in photos of these boards (about ±0.4 mm), so check the measurements below if yours are soldered differently.
 
 ## Check your board
 
@@ -45,6 +45,8 @@ Corner holes differ between perfboards. If the pegs do not fit, cut them off or 
 For a two-coloured lid, change the filament after 0.6 mm (after the third 0.2 mm layer). The lid prints face down, so the grooves then show the second colour.
 
 If the lid closes too tightly, increase `fit` or reduce `bump`. The company logo has lines of 0.45 mm. In Cura, use the Arachne wall generator of version 5 or turn on "Print Thin Walls" in older versions.
+
+If the letters on the lid close up, the first layer is squeezed too flat: set "Initial Layer Horizontal Expansion" in Cura to about -0.1 mm, or enlarge the letters with `label_h` and `word_size`.
 
 To open the case, push a fingernail or a flat screwdriver into the slots on the left and right.
 
