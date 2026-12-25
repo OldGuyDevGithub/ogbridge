@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * crash_note.c  –  see crash_note.h
  *

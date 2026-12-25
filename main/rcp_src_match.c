@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * rcp_src_match.c  –  waiting-data table of the external radio (ESP32-H2)
  *

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 OldGuyDevelopment
+#
 # Zigbee radio firmware for the ESP32-H2: the ESP-IDF example ot_rcp, unchanged,
 # with the settings in sdkconfig.defaults.  See README.md.
 cmake_minimum_required(VERSION 3.16)

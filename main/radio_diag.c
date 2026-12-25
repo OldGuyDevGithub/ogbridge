@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * radio_diag.c  –  802.15.4 reception statistics and trace (see radio_diag.h)
  *
@@ -12,6 +14,7 @@
  */
 
 #include "radio_diag.h"
+#include "bridge_status.h"
 #include "mac_frame.h"
 #include "log_sink.h"
 #include "zb_vlink.h"
@@ -204,6 +207,13 @@ static void trace_task(void *pv)
     }
 }
 
+static bool goes_through_tunnel(const mac_hdr_t *h)
+{
+    uint16_t peer;
+    return zb_vlink_is_link_up() && h->dst_mode == ADDR_SHORT &&
+           zb_vlink_get_peer(&peer) && peer == h->dst_short;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Hooks into the radio platform API                                   */
 /* ------------------------------------------------------------------ */
@@ -223,6 +233,7 @@ void __wrap_ezb_plat_radio_receive_done(ezb_radio_frame_t *frame, ezb_err_t erro
         trace_t t   = { .t_us = esp_timer_get_time() };
         if (mac_parse(frame->psdu, len, &t.h)) {
             count_neighbour(frame, len, &t.h);
+            bridge_status_frame_in(&t.h, frame->psdu, len);
             if (log_sink_debug_enabled() && worth_tracing(&t.h)) {
                 t.rssi    = frame->info.rx.rssi;
                 t.pending = frame->info.rx.acked_with_pending;
@@ -247,11 +258,16 @@ void __wrap_ezb_plat_radio_transmit_started(ezb_radio_frame_t *frame)
 void __wrap_ezb_plat_radio_transmit_done(ezb_radio_frame_t *frame, ezb_radio_frame_t *ack,
                                          ezb_err_t error)
 {
-    if (log_sink_debug_enabled() && frame && frame->psdu && frame->length > FCS_LEN) {
+    if (frame && frame->psdu && frame->length > FCS_LEN) {
         uint8_t len = (uint8_t)(frame->length - FCS_LEN);
         trace_t t   = { .t_us = esp_timer_get_time(), .tx = true, .err = error,
                         .after_poll_us = -1 };
-        if (mac_parse(frame->psdu, len, &t.h) && worth_tracing(&t.h)) {
+        bool    ok  = mac_parse(frame->psdu, len, &t.h);
+        /* "ok" for the tunnel only means it took the frame, see udp_comm.c */
+        if (ok && error == EZB_ERR_NONE && !goes_through_tunnel(&t.h)) {
+            bridge_status_frame_delivered(&t.h, frame->psdu, len);
+        }
+        if (ok && log_sink_debug_enabled() && worth_tracing(&t.h)) {
             t.took_us = (int32_t)(t.t_us - s_tx_start_us);
             bool polled = s_poll_us && t.h.dst_mode == s_poll_hdr.src_mode &&
                 (t.h.dst_mode == ADDR_SHORT

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * main.c  –  zigbridge  (ESP32-C6 Zigbee-WLAN Gateway)
  */
@@ -20,6 +22,7 @@
 #include "crash_note.h"
 #include "ota.h"
 #include "udp_comm.h"
+#include "bridge_status.h"
 #include "webserver.h"
 #include "button.h"
 #include "led_status.h"
@@ -121,6 +124,7 @@ void app_main(void)
     start_webserver();
     if (wifi_get_app_mode() == WIFI_APP_MODE_NORMAL) {
         udp_comm_init();
+        bridge_status_start();
     }
     button_init();
     ESP_LOGI(TAG, "[6/6] All services up");

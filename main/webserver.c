@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * webserver.c
  *
@@ -28,6 +30,7 @@
 #include "zigbee_driver.h"
 #include "zb_vlink.h"
 #include "udp_comm.h"
+#include "bridge_status.h"
 #include "ota.h"
 #include "radio_diag.h"
 #include "esp_http_server.h"
@@ -538,7 +541,7 @@ static esp_err_t send_text(httpd_req_t *req, const char *text)
 
 static esp_err_t get_link(httpd_req_t *req)
 {
-    char                 text[360];
+    char                 text[480];
     zigbee_status_t      zb;
     udp_comm_stats_t     u;
     zb_vlink_nwk_state_t nwk;
@@ -546,11 +549,14 @@ static esp_err_t get_link(httpd_req_t *req)
     udp_comm_get_stats(&u);
     int n = snprintf(text, sizeof(text),
                      "link=%s peer_confirms=%s last_packet_ms=%ld\n"
-                     "sent=%lu repeated=%lu lost=%lu received_twice=%lu slowest_ms=%lu queued=%lu\n",
+                     "sent=%lu repeated=%lu lost=%lu received_twice=%lu slowest_ms=%lu queued=%lu\n"
+                     "trouble=%s mean_ms=%lu missed_messages=%lu wifi_dbm=%d\n",
                      zb_vlink_is_link_up() ? "UP" : "down", u.peer_acks ? "yes" : "no",
                      (long)u.silent_ms, (unsigned long)u.sent, (unsigned long)u.retries,
                      (unsigned long)u.lost, (unsigned long)u.duplicates,
-                     (unsigned long)u.slowest_ms, (unsigned long)u.queued);
+                     (unsigned long)u.slowest_ms, (unsigned long)u.queued,
+                     u.trouble ? "yes" : "no", (unsigned long)u.mean_ms,
+                     (unsigned long)bridge_status_missed(), wifi_get_rssi());
     if (zigbee_get_status(&zb) && n > 0 && (size_t)n < sizeof(text)) {
         zb_vlink_get_nwk_state(&nwk);
         snprintf(text + n, sizeof(text) - n, "neighbour=%s age=%u cost=%u coordinator_via=0x%04x\n",

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 #pragma once
 #include <stddef.h>
 #include <stdbool.h>

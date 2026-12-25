@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 #pragma once
 
 #ifdef __cplusplus

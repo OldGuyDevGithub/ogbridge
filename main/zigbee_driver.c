@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * zigbee_driver.c  –  Zigbee router (esp-zigbee-lib 2.x)
  *
@@ -21,6 +23,7 @@
  */
 
 #include "zigbee_driver.h"
+#include "bridge_status.h"
 #include "esp_zigbee.h"
 #include "ezbee/zha.h"
 #include "led_status.h"
@@ -251,7 +254,8 @@ static bool zb_signal_handler(const ezb_app_signal_t *app_signal)
 }
 
 /* ------------------------------------------------------------------ */
-/*  Device model: one HA endpoint, Range Extender, Basic + Identify    */
+/*  Device model: one HA endpoint, Range Extender, Basic + Identify,   */
+/*  own cluster with the state of the bridge                            */
 /* ------------------------------------------------------------------ */
 static void create_device(void)
 {
@@ -282,6 +286,7 @@ static void create_device(void)
 
     ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(ep, basic));
     ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(ep, identify));
+    bridge_status_add_cluster(ep, MY_ENDPOINT);
     ESP_ERROR_CHECK(ezb_af_device_add_endpoint_desc(dev, ep));
     ESP_ERROR_CHECK(ezb_af_device_desc_register(dev));
 }

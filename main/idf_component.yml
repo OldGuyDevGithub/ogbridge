@@ -1,3 +1,5 @@
+# Copyright (c) 2026 OldGuyDevelopment
+#
 ## IDF Component Manager Manifest
 dependencies:
   idf:

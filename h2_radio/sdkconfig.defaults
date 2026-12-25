@@ -1,3 +1,5 @@
+# Copyright (c) 2026 OldGuyDevelopment
+#
 # Added to the defaults of the ESP-IDF example ot_rcp.
 CONFIG_IDF_TARGET="esp32h2"
 

@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * zb_vlink.c  –  Zigbee virtual link (see zb_vlink.h)
  *

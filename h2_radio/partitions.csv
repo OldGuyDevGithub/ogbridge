@@ -1,3 +1,5 @@
+# Copyright (c) 2026 OldGuyDevelopment
+#
 # Name,   Type, SubType, Offset,  Size, Flags
 # Note: if you have increased the bootloader size, make sure to update the offsets to avoid overlap
 nvs,        data, nvs,      0x9000,  0x6000,

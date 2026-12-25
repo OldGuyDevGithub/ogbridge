@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * ota.c  –  firmware update over WiFi (see ota.h)
  */

@@ -1,3 +1,5 @@
+# Copyright (c) 2026 OldGuyDevelopment
+
 idf_component_register(
     SRCS
         "main.c"
@@ -10,6 +12,7 @@ idf_component_register(
         "radio_diag.c"
         "crash_note.c"
         "ota.c"
+        "bridge_status.c"
         "rcp_src_match.c"
         "led_status.c"
         "log_sink.c"

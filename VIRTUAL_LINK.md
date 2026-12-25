@@ -91,6 +91,10 @@ FRAME_SEQ: [session:4][seq:2][len][PSDU without FCS]
 ACK:       [session:4][seq:2]
 ```
 
+Bits of `features`: 0 = confirms frames, 1 = lost a frame in the last minute.
+The second one lets the bridge near the coordinator report trouble that only
+the remote one notices.
+
 Only datagrams from the configured peer IP are accepted.
 
 ### Confirmed delivery

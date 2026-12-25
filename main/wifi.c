@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * wifi.c
  *
@@ -310,3 +312,9 @@ void wifi_init(void)
 
 wifi_app_mode_t wifi_get_app_mode(void)    { return s_app_mode;  }
 bool            wifi_sta_is_connected(void) { return s_connected; }
+
+int8_t wifi_get_rssi(void)
+{
+    int rssi = 0;
+    return s_connected && esp_wifi_sta_get_rssi(&rssi) == ESP_OK ? (int8_t)rssi : 0;
+}

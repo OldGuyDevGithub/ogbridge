@@ -1,3 +1,5 @@
+# Copyright (c) 2026 OldGuyDevelopment
+#
 # ── Flash size ────────────────────────────────────────────────────────
 # ESP32-C6 DevKit has 4 MB flash. The default is 2 MB which is too
 # small for the Zigbee + WiFi binary plus partition overhead.

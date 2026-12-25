@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+
 /**
  * udp_comm.c  –  UDP transport for the Zigbee virtual link
  *
@@ -39,6 +41,8 @@
  */
 
 #include "udp_comm.h"
+#include "bridge_status.h"
+#include "mac_frame.h"
 #include "zb_vlink.h"
 #include "zigbee_driver.h"
 #include "wifi.h"
@@ -70,6 +74,7 @@ static const char *TAG = "UDP";
 #define SEQ_HDR_LEN       (HDR_LEN + 7)
 #define ACK_LEN           (HDR_LEN + 6)
 #define FEATURE_ACK       0x01
+#define FLAG_LOSING       0x02                   /* the sender lost frames just now */
 #define PSDU_MAX          125
 #define PKT_MAX           (SEQ_HDR_LEN + PSDU_MAX)
 
@@ -83,6 +88,7 @@ static const char *TAG = "UDP";
 #define RETRY_FIRST_MS    50                     /* a round trip takes 5-20 ms */
 #define RETRY_MAX_MS      400
 #define OUT_QUEUE_LEN     40
+#define TROUBLE_US        (60LL * 1000 * 1000)   /* a lost frame counts this long */
 
 static int                s_sock = -1;
 static char               s_peer_ip[16];
@@ -99,6 +105,8 @@ static QueueHandle_t      s_outq;
 static TaskHandle_t       s_tx_task;
 static uint32_t           s_session;             /* ours */
 static volatile bool      s_peer_acks;
+static volatile bool      s_peer_losing;
+static volatile int64_t   s_last_lost_us;        /* 0 = never */
 static udp_comm_stats_t   s_stats;
 
 /* Loss simulation for tests */
@@ -173,6 +181,8 @@ static bool wait_for_ack(uint16_t seq, uint32_t ms)
     return false;
 }
 
+static uint32_t s_mean_ms_x16;
+
 static bool deliver(const out_frame_t *f, uint16_t seq)
 {
     uint8_t pkt[PKT_MAX];
@@ -190,6 +200,7 @@ static bool deliver(const out_frame_t *f, uint16_t seq)
         if (wait_for_ack(seq, wait_ms)) {
             uint32_t took_ms = (uint32_t)((esp_timer_get_time() - f->queued_us) / 1000);
             if (took_ms > s_stats.slowest_ms) s_stats.slowest_ms = took_ms;
+            s_mean_ms_x16 += took_ms - s_mean_ms_x16 / 16;
             return true;
         }
         wait_ms = wait_ms * 2 > RETRY_MAX_MS ? RETRY_MAX_MS : wait_ms * 2;
@@ -206,6 +217,18 @@ static void send_once(const out_frame_t *f)
     send_pkt(pkt, HDR_LEN + 1u + f->len);
 }
 
+static void report_delivered(const out_frame_t *f)
+{
+    mac_hdr_t h;
+    if (mac_parse(f->psdu, f->len, &h)) bridge_status_frame_delivered(&h, f->psdu, f->len);
+}
+
+static bool losing_frames(void)
+{
+    int64_t t = s_last_lost_us;
+    return t && esp_timer_get_time() - t < TROUBLE_US;
+}
+
 static void udp_tx_task(void *pv)
 {
     out_frame_t f;
@@ -217,11 +240,17 @@ static void udp_tx_task(void *pv)
         led_status_flash();
         if (!s_peer_acks) {
             send_once(&f);
+            report_delivered(&f);           /* unknown, assume it arrived */
             continue;
         }
         s_stats.sent++;
         bool delivered = deliver(&f, ++seq);
-        if (!delivered) s_stats.lost++;
+        if (delivered) {
+            report_delivered(&f);
+        } else {
+            s_stats.lost++;
+            s_last_lost_us = esp_timer_get_time();
+        }
         if (delivered != peer_answers) {        /* one line per outage */
             peer_answers = delivered;
             if (delivered) ESP_LOGI(TAG, "Peer confirms again, %" PRIu32 " frames lost so far", s_stats.lost);
@@ -246,7 +275,7 @@ static void send_hello(void)
     pkt[15] = (uint8_t)(st.pan_id >> 8);
     pkt[16] = st.channel;
     pkt[17] = st.joined ? 1 : 0;
-    pkt[18] = FEATURE_ACK;
+    pkt[18] = FEATURE_ACK | (losing_frames() ? FLAG_LOSING : 0);
     send_pkt(pkt, sizeof(pkt));
 }
 
@@ -275,6 +304,8 @@ static void handle_hello(const uint8_t *p, int len)
         s_peer_acks = acks;
         ESP_LOGI(TAG, "Peer %s", acks ? "confirms frames" : "has old firmware, frames are sent once");
     }
+
+    s_peer_losing = len > HELLO_LEN && (p[18] & FLAG_LOSING);
 
     zb_vlink_set_peer(peer_join ? peer_short : 0xFFFE, &p[6]);
     zb_vlink_keep_neighbour();
@@ -460,6 +491,8 @@ void udp_comm_get_stats(udp_comm_stats_t *out)
 {
     *out = s_stats;
     out->peer_acks = s_peer_acks;
+    out->mean_ms   = s_mean_ms_x16 / 16;
+    out->trouble   = losing_frames() || s_peer_losing;
     out->queued    = s_outq ? (uint32_t)uxQueueMessagesWaiting(s_outq) : 0;
     out->silent_ms = s_last_rx_us ? (uint32_t)((esp_timer_get_time() - s_last_rx_us) / 1000)
                                   : UINT32_MAX;

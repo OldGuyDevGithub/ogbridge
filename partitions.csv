@@ -1,3 +1,5 @@
+# Copyright (c) 2026 OldGuyDevelopment
+#
 # zigbridge partition table  –  4 MB flash
 #
 # esp-zigbee-lib 2.x stores its datasets in an NVS partition (zb_nvs).
