@@ -1,3 +1,5 @@
+// Copyright (c) 2026 OldGuyDevelopment
+//
 // zigbridge case for the ESP32-C6-DevKitC-1 (no pin headers fitted)
 //
 // Flat two-part snap case.  RESET and BOOT are pressed through two spring
