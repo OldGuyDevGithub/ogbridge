@@ -286,8 +286,8 @@ static void create_device(void)
 
     ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(ep, basic));
     ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(ep, identify));
-    bridge_status_add_cluster(ep, MY_ENDPOINT);
     ESP_ERROR_CHECK(ezb_af_device_add_endpoint_desc(dev, ep));
+    bridge_status_add_clusters(dev, ep);
     ESP_ERROR_CHECK(ezb_af_device_desc_register(dev));
 }
 

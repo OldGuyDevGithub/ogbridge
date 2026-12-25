@@ -36,7 +36,7 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 - **Automatic reconnect** – resumes the stored Zigbee network on every reboot; retries WiFi up to 10 times before falling back to AP mode, and tries again every 5 minutes.
 - **Update over WiFi** – with automatic return to the previous version if the new one does not work.
 - **Status** – the web UI shows the Zigbee address, link state and frame counters (`GET /status`). `GET /link` shows the tunnel in detail, `GET /ping` asks the coordinator for an answer through the mesh.
-- **State in Zigbee2MQTT** – tunnel active or not, lost messages, WiFi signal and more, see [Zigbee2MQTT integration](#zigbee2mqtt-integration).
+- **State in Zigbee2MQTT and ZHA** – tunnel active or not, lost messages, WiFi signal and more, right after joining, see [Zigbee2MQTT and ZHA](#zigbee2mqtt-and-zha).
 - **LED status indicators** via onboard WS2812B:
 
 | Colour | Pattern | Meaning |
@@ -107,28 +107,33 @@ curl -H "X-Zigbridge: ota" --data-binary @build/zigbridge.bin http://<board-ip>/
 
 ---
 
-## Zigbee2MQTT integration
+## Zigbee2MQTT and ZHA
 
-Each bridge reports its own state. Zigbee2MQTT needs the included converter for that:
+Each bridge reports its own state. Zigbee2MQTT and ZHA create these entities by themselves when the bridge joins, nothing has to be installed:
 
-1. Open **Settings → Dev console → External converters**, create a converter named `zigbridge.mjs` and paste the content of [`z2m_converter/zigbridge.mjs`](z2m_converter/zigbridge.mjs). Or copy the file to the folder `external_converters` next to the `configuration.yaml` of Zigbee2MQTT and restart it. If external converters are turned off, set `enable_external_js: true` under `advanced`.
-2. Click **Interview** on both bridges once, so that Zigbee2MQTT learns the new values. They do not have to join again.
+| Entity | Meaning |
+|---|---|
+| Tunnel | on: the other bridge is heard. Off after 30 s without a sign of it |
+| Tunnel problem | on when the tunnel is down, or one of the bridges lost a frame in the last minute |
+| Missed messages | messages to the coordinator this bridge took from a device but could not pass on. A device that repeats its message counts again |
+| WiFi signal dBm | signal of the access point, good from about -65 dBm |
+| Lost packets | tunnel frames given up after 10 s |
+| Tunnel delay | mean time until the other bridge confirms a frame, in ms |
+| Uptime | hours since the last start |
 
-The bridges appear as **zigbridge-01** (vendor: OldGuyDev) with these values. The names in the converter are German, change `label` and `lookup` there for another language.
+Tunnel and Tunnel problem are reported at once, all values every 5 minutes; the first ones arrive about a minute after joining. The counters start at 0 after a restart.
 
-| Property | Label | Meaning |
-|---|---|---|
-| `tunnel` | Tunnel | `aktiv`, or `inaktiv` after 30 s without a sign of the other bridge |
-| `tunnel_problem` | Tunnel gestört | on when the tunnel is down, or one of the bridges lost a frame in the last minute |
-| `missed_messages` | Verpasste Gerätemeldungen | messages to the coordinator this bridge took from a device but could not pass on. A device that repeats its message counts again |
-| `wifi_signal` | WLAN-Signal | signal of the access point in dBm |
-| `lost_packets` | Verlorene Pakete | tunnel frames given up after 10 s |
-| `tunnel_delay` | Tunnel-Verzögerung | mean time until the other bridge confirms a frame |
-| `uptime` | Laufzeit | hours since the last start |
+**After an update from an older firmware** click **Interview** in Zigbee2MQTT, or **Reconfigure** in ZHA, once per bridge. The bridges do not have to join again.
 
-`tunnel` and `tunnel_problem` are reported at once, all values every 5 minutes. The counters start at 0 after a restart.
+**Alarm when the tunnel fails:** use Tunnel of the bridge **near the coordinator**. The remote bridge is cut off then and keeps its last value. To notice that the near bridge itself is off, enable [availability](https://www.zigbee2mqtt.io/guide/configuration/device-availability.html) in Zigbee2MQTT; the timeout can be set for each device.
 
-**Alarm when the tunnel fails:** use `tunnel` of the bridge **near the coordinator**. The remote bridge is cut off then and keeps its last value. To notice that the near bridge itself is off, enable [availability](https://www.zigbee2mqtt.io/guide/configuration/device-availability.html) in Zigbee2MQTT; the timeout can be set for each device.
+### Optional: device picture and German names in Zigbee2MQTT
+
+Without help Zigbee2MQTT shows a generic picture and calls the properties `binary_input_1`, `analog_input_1` and so on. The included converter adds the zigbridge picture, German names and the properties `tunnel` (`aktiv` / `inaktiv`), `tunnel_problem`, `missed_messages`, `wifi_signal`, `lost_packets`, `tunnel_delay` and `uptime`:
+
+In Zigbee2MQTT (not in Home Assistant) open **Settings → Dev console → External converters**; in a narrow window only symbols are shown, the dev console is the bug. Create a converter named `zigbridge.mjs` and paste the content of [`z2m_converter/zigbridge.mjs`](z2m_converter/zigbridge.mjs). Or copy the file to the folder `external_converters` next to the `configuration.yaml` of Zigbee2MQTT and restart it. If external converters are turned off, set `enable_external_js: true` under `advanced`.
+
+It is needed once and applies to every bridge, also to those that join later. Names can be changed in `VALUES` in the file.
 
 ---
 
@@ -143,7 +148,7 @@ zigbridge/
 │   ├── zigbee_driver.c – Zigbee router (esp-zigbee-lib 2.x)
 │   ├── zb_vlink.c      – virtual link: radio TX wrap + RX injection
 │   ├── udp_comm.c      – UDP transport with confirmed delivery + HELLO to the peer ESP
-│   ├── bridge_status.c – state of the bridge, reported over Zigbee
+│   ├── bridge_status.c – state of the bridge as Zigbee entities
 │   ├── ota.c           – update over WiFi, return to the previous version
 │   ├── rcp_src_match.c – waiting-data table of the H2 radio
 │   ├── radio_diag.c    – reception statistics and trace (`GET /radio`)
@@ -152,7 +157,7 @@ zigbridge/
 │   └── button.c        – GPIO button (join / factory reset)
 ├── include/            – Shared headers
 ├── h2_radio/           – Zigbee radio firmware for the ESP32-H2
-├── z2m_converter/      – Zigbee2MQTT external converter
+├── z2m_converter/      – picture and German names for Zigbee2MQTT (optional)
 ├── partitions.csv      – Custom 4 MB partition table
 └── sdkconfig.defaults  – Build configuration defaults
 ```

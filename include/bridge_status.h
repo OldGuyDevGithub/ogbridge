@@ -5,9 +5,9 @@
 /**
  * bridge_status  –  what the bridge reports about itself over Zigbee
  *
- * A manufacturer cluster on the bridge's endpoint, read by the converter in
- * z2m_converter/.  Changes of the tunnel state are reported at once, all
- * values every 5 minutes.
+ * Standard Binary Input and Analog Input clusters with a description, which
+ * Zigbee2MQTT and ZHA turn into entities without a converter.  Changes of the
+ * tunnel state are reported at once, all values every 5 minutes.
  *
  * When the tunnel is down only the bridge on the coordinator's side can still
  * report it; the remote one is cut off.
@@ -22,8 +22,9 @@
 extern "C" {
 #endif
 
-/** Add the cluster to the endpoint, before the device is registered. */
-void bridge_status_add_cluster(ezb_af_ep_desc_t ep, uint8_t ep_id);
+/** Add the clusters to endpoint 1 and the endpoints 2 to 5 to the device,
+ *  before it is registered. */
+void bridge_status_add_clusters(ezb_af_device_desc_t dev, ezb_af_ep_desc_t ep1);
 
 /** Start watching and reporting.  Call after zigbee_init(). */
 void bridge_status_start(void);

@@ -11,7 +11,8 @@
 #include "zigbee_driver.h"
 #include "esp_zigbee.h"
 #include "ezbee/zha.h"
-#include "ezbee/zcl/cluster/custom.h"
+#include "ezbee/zcl/cluster/analog_input_desc.h"
+#include "ezbee/zcl/cluster/binary_input_desc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -20,40 +21,67 @@
 
 static const char *TAG = "STATUS";
 
-/* Must match z2m_converter/zigbridge.mjs */
-#define CLUSTER_ID          0xFC5A
+/* Zigbee2MQTT and ZHA create an entity for every Binary Input and Analog Input
+ * cluster on their own and name it after the description.  An endpoint holds
+ * one of each, so the values are spread over several endpoints.
+ * z2m_converter/zigbridge.mjs relies on the same numbers. */
 enum {
-    ATTR_TUNNEL = 0,        /* bool: the peer is heard                       */
-    ATTR_PROBLEM,           /* bool: down, or frames were lost just now      */
-    ATTR_MISSED,            /* u32:  device messages not passed on           */
-    ATTR_WIFI_DBM,          /* s8                                            */
-    ATTR_LOST,              /* u32:  tunnel frames given up                  */
-    ATTR_DELAY_MS,          /* u16:  mean time until the peer confirmed      */
-    ATTR_UPTIME_MIN,        /* u32                                           */
-    ATTR_COUNT
+    VAL_TUNNEL = 0,         /* the peer is heard                       */
+    VAL_PROBLEM,            /* down, or frames were lost just now      */
+    VAL_MISSED,             /* device messages not passed on           */
+    VAL_WIFI_DBM,
+    VAL_LOST,               /* tunnel frames given up                  */
+    VAL_DELAY_MS,           /* mean time until the peer confirmed      */
+    VAL_UPTIME_H,
+    VAL_COUNT
 };
-#define ATTR_BIT(a)         (1u << (a))
-#define ATTRS_ALL           (ATTR_BIT(ATTR_COUNT) - 1)
-#define ATTRS_STATE         (ATTR_BIT(ATTR_TUNNEL) | ATTR_BIT(ATTR_PROBLEM))
+#define VAL_BIT(v)          (1u << (v))
+#define VALS_ALL            (VAL_BIT(VAL_COUNT) - 1)
+#define VALS_STATE          (VAL_BIT(VAL_TUNNEL) | VAL_BIT(VAL_PROBLEM))
+
+#define LAST_EP             5
+
+/* BACnet engineering units.  There is none for dBm: Zigbee2MQTT shows 200 as
+ * dBm, but ZHA as dBmV, so the unit is part of the name. */
+#define UNIT_HOURS          71
+#define UNIT_NONE           95
+#define UNIT_MS             159
+
+typedef struct {
+    uint8_t     ep;
+    uint16_t    unit;           /* 0: Binary Input, else Analog Input */
+    float       resolution;
+    const char *name;           /* ZCL string: length first */
+} point_t;
+
+static const point_t s_points[VAL_COUNT] = {
+    [VAL_TUNNEL]   = { 1, 0,          0,    "\x06" "Tunnel"          },
+    [VAL_PROBLEM]  = { 2, 0,          0,    "\x0e" "Tunnel problem"  },
+    [VAL_MISSED]   = { 4, UNIT_NONE,  1,    "\x0f" "Missed messages" },
+    [VAL_WIFI_DBM] = { 1, UNIT_NONE,  1,    "\x0f" "WiFi signal dBm" },
+    [VAL_LOST]     = { 3, UNIT_NONE,  1,    "\x0c" "Lost packets"    },
+    [VAL_DELAY_MS] = { 2, UNIT_MS,    1,    "\x0c" "Tunnel delay"    },
+    [VAL_UPTIME_H] = { 5, UNIT_HOURS, 0.1f, "\x06" "Uptime"          },
+};
+
+/* Present Value is attribute 0x0055 in both clusters */
+#define ATTR_PRESENT_VALUE  EZB_ZCL_ATTR_ANALOG_INPUT_PRESENT_VALUE_ID
+_Static_assert((int)ATTR_PRESENT_VALUE == (int)EZB_ZCL_ATTR_BINARY_INPUT_PRESENT_VALUE_ID,
+               "attribute ids differ");
 
 #define COORDINATOR_EP      1
 #define TICK_MS             1000
 #define REPORT_PERIOD_US    (5LL * 60 * 1000 * 1000)
 #define RETRY_US            (15LL * 1000 * 1000)
+#define INTERVIEW_US        (60LL * 1000 * 1000)    /* nobody listens before it ends */
 #define START_GRACE_US      (45LL * 1000 * 1000)
 
-typedef struct {
-    bool     tunnel;
-    bool     problem;
-    int8_t   wifi_dbm;
-    uint16_t delay_ms;
-    uint32_t missed;
-    uint32_t lost;
-    uint32_t uptime_min;
-} values_t;
+typedef union {
+    bool  b;
+    float f;
+} value_t;
 
-static uint8_t           s_ep;
-static values_t          s_values;          /* written by the status task only  */
+static value_t           s_values[VAL_COUNT];   /* written by the status task only */
 static volatile bool     s_state_failed;    /* a state report got no answer     */
 
 /* ------------------------------------------------------------------ */
@@ -154,32 +182,50 @@ uint32_t bridge_status_missed(void)
 }
 
 /* ------------------------------------------------------------------ */
-/*  Cluster                                                             */
+/*  Clusters                                                            */
 /* ------------------------------------------------------------------ */
-static const struct {
-    uint8_t type;
-    void   *value;
-} s_attrs[ATTR_COUNT] = {
-    [ATTR_TUNNEL]     = { EZB_ZCL_ATTR_TYPE_BOOL,   &s_values.tunnel     },
-    [ATTR_PROBLEM]    = { EZB_ZCL_ATTR_TYPE_BOOL,   &s_values.problem    },
-    [ATTR_MISSED]     = { EZB_ZCL_ATTR_TYPE_UINT32, &s_values.missed     },
-    [ATTR_WIFI_DBM]   = { EZB_ZCL_ATTR_TYPE_INT8,   &s_values.wifi_dbm   },
-    [ATTR_LOST]       = { EZB_ZCL_ATTR_TYPE_UINT32, &s_values.lost       },
-    [ATTR_DELAY_MS]   = { EZB_ZCL_ATTR_TYPE_UINT16, &s_values.delay_ms   },
-    [ATTR_UPTIME_MIN] = { EZB_ZCL_ATTR_TYPE_UINT32, &s_values.uptime_min },
-};
-
-void bridge_status_add_cluster(ezb_af_ep_desc_t ep, uint8_t ep_id)
+static uint16_t cluster_id(const point_t *p)
 {
-    s_ep = ep_id;
-    ezb_zcl_custom_cluster_config_t cfg = { .cluster_id = CLUSTER_ID };
-    ezb_zcl_cluster_desc_t cluster =
-        ezb_zcl_custom_create_cluster_desc(&cfg, EZB_ZCL_CLUSTER_SERVER);
-    for (uint16_t a = 0; a < ATTR_COUNT; a++) {
-        ESP_ERROR_CHECK(ezb_zcl_custom_cluster_desc_add_attr(cluster, a, s_attrs[a].type,
-            EZB_ZCL_ATTR_ACCESS_READ | EZB_ZCL_ATTR_ACCESS_REPORTING, s_attrs[a].value));
+    return p->unit ? EZB_ZCL_CLUSTER_ID_ANALOG_INPUT : EZB_ZCL_CLUSTER_ID_BINARY_INPUT;
+}
+
+static ezb_zcl_cluster_desc_t create_cluster(const point_t *p)
+{
+    ezb_zcl_cluster_desc_t c;
+    if (!p->unit) {
+        c = ezb_zcl_binary_input_create_cluster_desc(NULL, EZB_ZCL_CLUSTER_SERVER);
+        ESP_ERROR_CHECK(ezb_zcl_binary_input_cluster_desc_add_attr(c,
+            EZB_ZCL_ATTR_BINARY_INPUT_DESCRIPTION_ID, p->name));
+        return c;
     }
-    ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(ep, cluster));
+    c = ezb_zcl_analog_input_create_cluster_desc(NULL, EZB_ZCL_CLUSTER_SERVER);
+    ESP_ERROR_CHECK(ezb_zcl_analog_input_cluster_desc_add_attr(c,
+        EZB_ZCL_ATTR_ANALOG_INPUT_DESCRIPTION_ID, p->name));
+    ESP_ERROR_CHECK(ezb_zcl_analog_input_cluster_desc_add_attr(c,
+        EZB_ZCL_ATTR_ANALOG_INPUT_ENGINEERING_UNITS_ID, &p->unit));
+    ESP_ERROR_CHECK(ezb_zcl_analog_input_cluster_desc_add_attr(c,
+        EZB_ZCL_ATTR_ANALOG_INPUT_RESOLUTION_ID, &p->resolution));
+    return c;
+}
+
+void bridge_status_add_clusters(ezb_af_device_desc_t dev, ezb_af_ep_desc_t ep1)
+{
+    for (uint8_t ep_id = 1; ep_id <= LAST_EP; ep_id++) {
+        ezb_af_ep_desc_t ep = ep1;
+        if (ep_id > 1) {
+            ezb_af_ep_config_t cfg = {
+                .ep_id          = ep_id,
+                .app_profile_id = EZB_AF_HA_PROFILE_ID,
+                .app_device_id  = EZB_ZHA_SIMPLE_SENSOR_DEVICE_ID,
+            };
+            ep = ezb_af_create_endpoint_desc(&cfg);
+        }
+        for (int v = 0; v < VAL_COUNT; v++) {
+            if (s_points[v].ep != ep_id) continue;
+            ESP_ERROR_CHECK(ezb_af_endpoint_add_cluster_desc(ep, create_cluster(&s_points[v])));
+        }
+        if (ep_id > 1) ESP_ERROR_CHECK(ezb_af_device_add_endpoint_desc(dev, ep));
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -187,34 +233,35 @@ void bridge_status_add_cluster(ezb_af_ep_desc_t ep, uint8_t ep_id)
 /* ------------------------------------------------------------------ */
 static void report_done(ezb_af_user_cnf_t *cnf, void *ctx)
 {
-    uint32_t attr = (uint32_t)(uintptr_t)ctx;
+    uint32_t v = (uint32_t)(uintptr_t)ctx;
     if (cnf->status == 0) return;
-    ESP_LOGD(TAG, "Report of attribute %" PRIu32 " failed (0x%02x)", attr, cnf->status);
-    if (ATTR_BIT(attr) & ATTRS_STATE) s_state_failed = true;
+    ESP_LOGD(TAG, "Report of \"%s\" failed (0x%02x)", s_points[v].name + 1, cnf->status);
+    if (VAL_BIT(v) & VALS_STATE) s_state_failed = true;
 }
 
 /* Runs in the Zigbee task */
 static void send_report(void *ctx)
 {
-    uint16_t a = (uint16_t)(uintptr_t)ctx;
-    ezb_zcl_set_attr_value(s_ep, CLUSTER_ID, EZB_ZCL_CLUSTER_SERVER, a,
-                           EZB_ZCL_STD_MANUF_CODE, s_attrs[a].value, false);
+    uint32_t       v = (uint32_t)(uintptr_t)ctx;
+    const point_t *p = &s_points[v];
+    ezb_zcl_set_attr_value(p->ep, cluster_id(p), EZB_ZCL_CLUSTER_SERVER, ATTR_PRESENT_VALUE,
+                           EZB_ZCL_STD_MANUF_CODE, &s_values[v], false);
     ezb_zcl_report_attr_cmd_t cmd = {
         .cmd_ctrl = {
             .dst_addr   = { .addr_mode = EZB_ADDR_MODE_SHORT, .u.short_addr = 0x0000 },
             .dst_ep     = COORDINATOR_EP,
-            .src_ep     = s_ep,
-            .cluster_id = CLUSTER_ID,
+            .src_ep     = p->ep,
+            .cluster_id = cluster_id(p),
             .manuf_code = EZB_ZCL_STD_MANUF_CODE,
             .fc         = { .direction = EZB_ZCL_CMD_DIRECTION_TO_CLI, .dis_default_rsp = 1 },
             .cnf_ctx    = { .cb = report_done, .user_ctx = ctx },
         },
-        .payload.attr_id = a,
+        .payload.attr_id = ATTR_PRESENT_VALUE,
     };
     ezb_err_t err = ezb_zcl_report_attr_cmd_req(&cmd);
     if (err != EZB_ERR_NONE) {
-        ESP_LOGW(TAG, "Report of attribute %u not sent (%d)", a, (int)err);
-        if (ATTR_BIT(a) & ATTRS_STATE) s_state_failed = true;
+        ESP_LOGW(TAG, "Report of \"%s\" not sent (%d)", p->name + 1, (int)err);
+        if (VAL_BIT(v) & VALS_STATE) s_state_failed = true;
     }
 }
 
@@ -222,13 +269,14 @@ static void update_values(void)
 {
     udp_comm_stats_t u;
     udp_comm_get_stats(&u);
-    s_values.tunnel     = zb_vlink_is_link_up();
-    s_values.problem    = !s_values.tunnel || u.trouble;
-    s_values.missed     = s_missed;
-    s_values.wifi_dbm   = wifi_get_rssi();
-    s_values.lost       = u.lost;
-    s_values.delay_ms   = u.mean_ms > UINT16_MAX ? UINT16_MAX : (uint16_t)u.mean_ms;
-    s_values.uptime_min = (uint32_t)(esp_timer_get_time() / 60000000);
+    bool tunnel = zb_vlink_is_link_up();
+    s_values[VAL_TUNNEL].b   = tunnel;
+    s_values[VAL_PROBLEM].b  = !tunnel || u.trouble;
+    s_values[VAL_MISSED].f   = s_missed;
+    s_values[VAL_WIFI_DBM].f = wifi_get_rssi();
+    s_values[VAL_LOST].f     = u.lost;
+    s_values[VAL_DELAY_MS].f = u.mean_ms;
+    s_values[VAL_UPTIME_H].f = (uint32_t)(esp_timer_get_time() / 360000000) / 10.0f;
 }
 
 static void status_task(void *pv)
@@ -245,30 +293,33 @@ static void status_task(void *pv)
         int64_t         now = esp_timer_get_time();
         zigbee_status_t zb;
         /* After a restart the tunnel needs a few seconds: no false alarm */
-        if (!s_values.tunnel && now < START_GRACE_US) continue;
-        if (!zigbee_get_status(&zb) || !zb.joined) continue;
+        if (!s_values[VAL_TUNNEL].b && now < START_GRACE_US) continue;
+        if (!zigbee_get_status(&zb) || !zb.joined) {
+            all_due = now + INTERVIEW_US;
+            continue;
+        }
 
-        if (s_values.tunnel != tunnel || s_values.problem != problem) {
-            tunnel  = s_values.tunnel;
-            problem = s_values.problem;
-            pending |= ATTRS_STATE;
+        if (s_values[VAL_TUNNEL].b != tunnel || s_values[VAL_PROBLEM].b != problem) {
+            tunnel  = s_values[VAL_TUNNEL].b;
+            problem = s_values[VAL_PROBLEM].b;
+            pending |= VALS_STATE;
             ESP_LOGI(TAG, "Tunnel %s%s", tunnel ? "active" : "inactive",
                      tunnel && problem ? ", but frames get lost" : "");
         }
         if (now >= all_due) {
             all_due  = now + REPORT_PERIOD_US;
-            pending |= ATTRS_ALL;
+            pending |= VALS_ALL;
         }
         if (s_state_failed && now >= retry_due) {
             s_state_failed = false;
             retry_due      = now + RETRY_US;
-            pending       |= ATTRS_STATE;
+            pending       |= VALS_STATE;
         }
         if (pending) {                      /* one per second, state first */
-            uint32_t a = (uint32_t)__builtin_ctz(pending);
-            pending &= ~ATTR_BIT(a);
-            if (esp_zigbee_task_queue_post(send_report, (void *)(uintptr_t)a) != ESP_OK) {
-                pending |= ATTR_BIT(a);
+            uint32_t v = (uint32_t)__builtin_ctz(pending);
+            pending &= ~VAL_BIT(v);
+            if (esp_zigbee_task_queue_post(send_report, (void *)(uintptr_t)v) != ESP_OK) {
+                pending |= VAL_BIT(v);
             }
         }
     }

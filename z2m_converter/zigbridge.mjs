@@ -2,19 +2,13 @@
 //
 // Zigbee2MQTT external converter for zigbridge (Zigbee router with WiFi tunnel)
 //
-// Installation: see "Zigbee2MQTT integration" in README.md
+// Optional: Zigbee2MQTT shows all values without it.  This file adds the
+// device picture, German names and plain property names.
+// Installation: see "Zigbee2MQTT and ZHA" in README.md
 //
-// The cluster must match main/bridge_status.c.
+// Endpoints and clusters must match main/bridge_status.c.
 
-import * as m from 'zigbee-herdsman-converters/lib/modernExtend';
-
-const CLUSTER = 'zigbridgeStatus';
-
-// ZCL data types
-const BOOL = 0x10, UINT16 = 0x21, UINT32 = 0x23, INT8 = 0x28;
-
-// The bridge reports on its own: no reporting setup, values can only be read.
-const common = {cluster: CLUSTER, access: 'STATE_GET', reporting: false};
+import {access as ea, presets as e} from 'zigbee-herdsman-converters/lib/exposes';
 
 // Device picture: case/zigbridge-logo.svg on white, 256 x 256 PNG
 const ICON = 'data:image/png;base64,' +
@@ -60,94 +54,64 @@ const ICON = 'data:image/png;base64,' +
     'zucgC6mkBiABkAPWuB/XcJYKfhnHC/YwBoGAaWmf4UgH65MNe/AKCZDdDxZwBoFQf2hf4MAI2yockozQL4HmphBPvhdxWA2AiePhIsTV5jAcCz' +
     'IxDVVwCIo6H5pJ6wN3eytgoAaTQwX/dPZArL/as5VGv6P2w0YiUWuAqRAAAAAElFTkSuQmCC';
 
+const round = (digits) => (v) => Number(v.toFixed(digits));
+
+const VALUES = [
+    {ep: 1, cluster: 'genBinaryInput', from: (v) => (v ? 'aktiv' : 'inaktiv'),
+        expose: e.enum('tunnel', ea.STATE_GET, ['aktiv', 'inaktiv']).withLabel('Tunnel')
+            .withDescription('Verbindung zur anderen Bridge')},
+    {ep: 2, cluster: 'genBinaryInput', from: Boolean,
+        expose: e.binary('tunnel_problem', ea.STATE_GET, true, false).withLabel('Tunnel gestört')
+            .withDescription('Tunnel weg, oder in der letzten Minute gingen Pakete verloren')
+            .withHomeAssistant({deviceClass: 'problem'})},
+    {ep: 4, cluster: 'genAnalogInput', from: round(0),
+        expose: e.numeric('missed_messages', ea.STATE_GET).withLabel('Verpasste Gerätemeldungen')
+            .withDescription('Meldungen von Geräten, die diese Bridge nicht weitergeben konnte, seit dem letzten Start')
+            .withHomeAssistant({icon: 'mdi:message-alert'})},
+    {ep: 1, cluster: 'genAnalogInput', from: round(0),
+        expose: e.numeric('wifi_signal', ea.STATE_GET).withLabel('WLAN-Signal').withUnit('dBm')
+            .withDescription('Empfang am Standort, gut ab etwa -65 dBm')
+            .withCategory('diagnostic').withHomeAssistant({deviceClass: 'signal_strength'})},
+    {ep: 3, cluster: 'genAnalogInput', from: round(0),
+        expose: e.numeric('lost_packets', ea.STATE_GET).withLabel('Verlorene Pakete')
+            .withDescription('Im Tunnel verlorene Pakete seit dem letzten Start')
+            .withCategory('diagnostic').withHomeAssistant({icon: 'mdi:package-variant-remove'})},
+    {ep: 2, cluster: 'genAnalogInput', from: round(0),
+        expose: e.numeric('tunnel_delay', ea.STATE_GET).withLabel('Tunnel-Verzögerung').withUnit('ms')
+            .withDescription('Mittlere Zeit, bis die andere Bridge ein Paket bestätigt')
+            .withCategory('diagnostic').withHomeAssistant({icon: 'mdi:timer-outline'})},
+    {ep: 5, cluster: 'genAnalogInput', from: round(1),
+        expose: e.numeric('uptime', ea.STATE_GET).withLabel('Laufzeit').withUnit('h')
+            .withDescription('Zeit seit dem letzten Start')
+            .withCategory('diagnostic').withHomeAssistant({icon: 'mdi:clock-outline'})},
+];
+
+// The bridge reports on its own: nothing to bind or to configure.
+const fromZigbee = ['genBinaryInput', 'genAnalogInput'].map((cluster) => ({
+    cluster,
+    type: ['attributeReport', 'readResponse'],
+    convert: (model, msg) => {
+        const value = VALUES.find((v) => v.cluster === cluster && v.ep === msg.endpoint.ID);
+        if (!value || msg.data.presentValue === undefined) return;
+        return {[value.expose.property]: value.from(msg.data.presentValue)};
+    },
+}));
+
+const toZigbee = [{
+    key: VALUES.map((v) => v.expose.property),
+    convertGet: async (entity, key, meta) => {
+        const value = VALUES.find((v) => v.expose.property === key);
+        await meta.device.getEndpoint(value.ep).read(value.cluster, ['presentValue']);
+    },
+}];
+
 export default {
     zigbeeModel: ['zigbridge-01'],
     model:       'zigbridge-01',
     vendor:      'OldGuyDev',
     description: 'Zigbee router with WiFi tunnel',
     icon:        ICON,
-    extend: [
-        m.deviceAddCustomCluster(CLUSTER, {
-            name: CLUSTER,
-            ID: 0xfc5a,
-            attributes: {
-                tunnel:         {name: 'tunnel',         ID: 0, type: BOOL},
-                tunnelProblem:  {name: 'tunnelProblem',  ID: 1, type: BOOL},
-                missedMessages: {name: 'missedMessages', ID: 2, type: UINT32},
-                wifiSignal:     {name: 'wifiSignal',     ID: 3, type: INT8},
-                lostPackets:    {name: 'lostPackets',    ID: 4, type: UINT32},
-                tunnelDelay:    {name: 'tunnelDelay',    ID: 5, type: UINT16},
-                uptime:         {name: 'uptime',         ID: 6, type: UINT32},
-            },
-            commands: {},
-            commandsResponse: {},
-        }),
-        m.enumLookup({
-            ...common,
-            name: 'tunnel',
-            label: 'Tunnel',
-            lookup: {aktiv: 1, inaktiv: 0},
-            attribute: 'tunnel',
-            description: 'Verbindung zur anderen Bridge',
-        }),
-        m.binary({
-            ...common,
-            name: 'tunnel_problem',
-            label: 'Tunnel gestört',
-            valueOn: [true, 1],
-            valueOff: [false, 0],
-            attribute: 'tunnelProblem',
-            description: 'Tunnel weg, oder in der letzten Minute gingen Pakete verloren',
-            homeassistant: {deviceClass: 'problem'},
-        }),
-        m.numeric({
-            ...common,
-            name: 'missed_messages',
-            label: 'Verpasste Gerätemeldungen',
-            attribute: 'missedMessages',
-            description: 'Meldungen von Geräten, die diese Bridge nicht weitergeben konnte, seit dem letzten Start',
-            homeassistant: {icon: 'mdi:message-alert'},
-        }),
-        m.numeric({
-            ...common,
-            name: 'wifi_signal',
-            label: 'WLAN-Signal',
-            unit: 'dBm',
-            attribute: 'wifiSignal',
-            description: 'Empfang am Standort, gut ab etwa -65 dBm',
-            entityCategory: 'diagnostic',
-            homeassistant: {deviceClass: 'signal_strength'},
-        }),
-        m.numeric({
-            ...common,
-            name: 'lost_packets',
-            label: 'Verlorene Pakete',
-            attribute: 'lostPackets',
-            description: 'Im Tunnel verlorene Pakete seit dem letzten Start',
-            entityCategory: 'diagnostic',
-            homeassistant: {icon: 'mdi:package-variant-remove'},
-        }),
-        m.numeric({
-            ...common,
-            name: 'tunnel_delay',
-            label: 'Tunnel-Verzögerung',
-            unit: 'ms',
-            attribute: 'tunnelDelay',
-            description: 'Mittlere Zeit, bis die andere Bridge ein Paket bestätigt',
-            entityCategory: 'diagnostic',
-            homeassistant: {icon: 'mdi:timer-outline'},
-        }),
-        m.numeric({
-            ...common,
-            name: 'uptime',
-            label: 'Laufzeit',
-            unit: 'h',
-            scale: 60,
-            precision: 1,
-            attribute: 'uptime',
-            description: 'Zeit seit dem letzten Start',
-            entityCategory: 'diagnostic',
-            homeassistant: {icon: 'mdi:clock-outline'},
-        }),
-    ],
+    fromZigbee,
+    toZigbee,
+    exposes:     VALUES.map((v) => v.expose),
 };
