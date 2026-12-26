@@ -23,6 +23,8 @@ connected, it received 46 % of the frames that its better Zigbee neighbours
 sent. Giving Zigbee a higher priority raised that to 94 %, but then 9 of 20
 pings were lost on WiFi. Devices could not join behind the tunnel. With an H2
 as radio it was 90 %, with no lost pings, and joining works.
+Over 20 hours of normal use it was 93 % (2026-12-26, 11 neighbours at -90 dBm or
+better, on one bridge). Two C6 have not been measured yet.
 
 ## Wiring
 
