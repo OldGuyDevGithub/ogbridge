@@ -38,8 +38,8 @@ symbol, so the link option `-Wl,--wrap=ezb_plat_radio_transmit` (see
 `main/CMakeLists.txt`) routes every transmission through
 `__wrap_ezb_plat_radio_transmit()` in `main/zb_vlink.c`.
 
-The radio itself is an ESP32-H2 connected by UART (see
-[h2_radio/](h2_radio/README.md)). The wrapped functions are the same ones as
+The radio itself is a second chip, an ESP32-H2 or another C6, connected by UART (see
+[radio/](radio/README.md)). The wrapped functions are the same ones as
 with a radio inside the chip, so the virtual link does not depend on it.
 
 ## Frame handling (`main/zb_vlink.c`)
@@ -75,7 +75,7 @@ The following was verified by disassembling `libesp-zigbee-idf.native.a` and
   so the stack must process received frames synchronously. A stack-local
   buffer is therefore enough.
 - `ezb_radio_frame_t.length` is the PHR value and includes the 2-byte FCS.
-- Every request to the H2 (e.g. "data is waiting for this child") runs in the
+- Every request to the radio chip (e.g. "data is waiting for this child") runs in the
   calling task and takes about 4.5 KB of stack. This applies to all tasks that
   call the stack, including `udp_rx` and `vlink_tx`.
 

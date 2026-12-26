@@ -44,14 +44,14 @@ static const char *TAG = "ZIGBEE";
 #define PERMIT_JOIN_S      180
 
 /* The C6 radio cannot serve WiFi and Zigbee at once: about half of the Zigbee
- * frames got lost, and devices could not join.  See h2_radio/README.md. */
+ * frames got lost, and devices could not join.  See radio/README.md. */
 #if !CONFIG_ZB_RADIO_SPINEL_UART
-#error "The external ESP32-H2 radio is required: delete sdkconfig and build again"
+#error "The external radio (second chip) is required: delete sdkconfig and build again"
 #endif
 
 /* UART to the external radio */
-#define RCP_RX_GPIO        10            /* <- TX of the ESP32-H2 */
-#define RCP_TX_GPIO        11            /* -> RX of the ESP32-H2 */
+#define RCP_RX_GPIO        10            /* <- TX of the radio, its GPIO 5 */
+#define RCP_TX_GPIO        11            /* -> RX of the radio, its GPIO 4 */
 
 /* ZCL character strings: first byte = length.  Must match the Z2M converter. */
 #define MANUFACTURER_NAME  "\x09" "OldGuyDev"
@@ -304,7 +304,7 @@ static void zigbee_task(void *pv)
         },
         .platform_config = {
             .storage_partition_name = ZIGBEE_STORAGE_PARTITION,
-            /* External ESP32-H2 with Espressif's ot_rcp firmware: it does the
+            /* ESP32-H2 or second C6 with Espressif's ot_rcp firmware: it does the
              * 802.15.4 radio alone, the C6 radio belongs to WiFi. */
             .radio_config = {
                 .radio_mode = ESP_ZIGBEE_RADIO_MODE_UART_RCP,

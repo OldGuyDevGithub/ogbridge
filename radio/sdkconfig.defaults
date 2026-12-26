@@ -1,0 +1,14 @@
+# Copyright (c) 2026 OldGuyDevelopment
+#
+# Added to the defaults of the ESP-IDF example ot_rcp.  The same for both chips,
+# choose one with "idf.py set-target esp32h2" or "idf.py set-target esp32c6".
+
+# UART to the main ESP32-C6, 460800 baud (fixed in ot_rcp).  The pins match the
+# wiring in README.md; the other side is set in main/zigbee_driver.c.
+CONFIG_OPENTHREAD_RCP_UART=y
+CONFIG_OPENTHREAD_UART_PIN_MANUAL=y
+CONFIG_OPENTHREAD_UART_RX_PIN=4
+CONFIG_OPENTHREAD_UART_TX_PIN=5
+
+# Extra commands that the Zigbee stack on the main C6 needs
+CONFIG_OPENTHREAD_NCP_VENDOR_HOOK=y

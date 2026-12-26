@@ -481,7 +481,7 @@ void udp_comm_init(void)
 
     /* The Zigbee stack processes a tunnelled frame inside this task.  With the
      * external radio, queueing a frame for a sleepy child sends a request to the
-     * H2, which alone takes 4.5 KB of stack: 4096 crashed on every join. */
+     * radio, which alone takes 4.5 KB of stack: 4096 crashed on every join. */
     xTaskCreate(udp_rx_task, "udp_rx", 10240, NULL, 5, NULL);
     xTaskCreate(hello_task,  "udp_hello", 3072, NULL, 3, NULL);
     ESP_LOGI(TAG, "Virtual link transport on UDP port %d", UDP_PORT);

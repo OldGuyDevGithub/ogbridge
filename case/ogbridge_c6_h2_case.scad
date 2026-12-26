@@ -1,7 +1,10 @@
 // Copyright (c) 2026 OldGuyDevelopment
 //
 // OG Bridge case for an ESP32-C6 and an ESP32-H2 board soldered side by side
-// onto a 5 x 7 cm perfboard.
+// onto a 5 x 7 cm perfboard, or for two ESP32-C6 boards (radio = "c6").
+//
+// The base is the same for both.  The second C6 sits one hole higher than the
+// main one, so its right pin row is exactly where that of the H2 would be.
 //
 // Two parts: a base with room for the pins below the perfboard and four
 // supports for it, and a snap-in lid with openings for the LEDs.  RST and BOOT
@@ -21,6 +24,7 @@ use <oldguydev_logo.scad>
 
 /* [What to show] */
 part = "assembled";      // [assembled, exploded, base, lid, board]
+radio = "h2";            // [h2, c6] board that does the Zigbee radio
 
 /* [Measure on your board] */
 pins_h    = 7.0;         // confirmed: room below the perfboard (pins, solder, wires)
@@ -94,6 +98,8 @@ c6     = [6.95, -4.4, 28.0, 45.9];       // x, y, w, l
 h2     = [40.0, -4.4, 25.4, 48.6];
 com    = 13.45;                          // closed port of the C6
 h2_usb = [45.9, 60.4];
+c6r    = [30.58, 2.54];                  // second C6: offset to the main one (pins in columns 14 and 24, from row 2)
+two    = radio == "c6";
 shell_w = 9.0;  shell_h = 3.25;  shell_d = 7.4;
 
 // ---- derived ---------------------------------------------------------------
@@ -261,8 +267,10 @@ module lid() {
         tongue_slot(btn_rst);
         translate([0, 0, z_all - engrave]) linear_extrude(1) lettering();
         led_hole(led_c6, led_d);
-        led_hole(led_h2, led_d);
-        led_hole(led_pwr, led_pwr_d);
+        if (!two) {                      // the second C6 has nothing to show
+            led_hole(led_h2, led_d);
+            led_hole(led_pwr, led_pwr_d);
+        }
     }
     plunger(btn_boot);
     plunger(btn_rst);
@@ -305,25 +313,33 @@ module board() {
         block(3, 40, -4.5, -2.5, z_ptop + 0.8, z_ptop + 2.4);
         block(4.2, 5.9, -3, 13.5, z_ptop + 0.1, z_ptop + 1.8);   // pushed aside, next to the peg
     }
+    c6_board();
+    if (two) translate([c6r[0], c6r[1], 0]) c6_board(); else h2_board();
+    color("silver") for (p = [[8.23, 4.5], [64.11, 6.96], [8.23, 40.06], [64.11, 42.6]]) translate([p[0], p[1], z_perf - 1.2]) cylinder(d = 2.4, h = 1.2);
+}
+
+module c6_board() {
     for (x = [btn_boot, btn_rst]) {
         color("silver") block(x - 1.5, x + 1.5, btn_y - 2, btn_y + 2, z_esp, z_esp + btn_h - 0.5);
         color("black") translate([x, btn_y, z_esp]) cylinder(d = 1.6, h = btn_h);
     }
-    for (b = [c6, h2]) color("#222")
-        block(b[0], b[0] + b[2], b[1], b[1] + b[3], z_ptop + gap_h, z_esp);
-    color("silver") for (p = [[8.23, 4.5], [64.11, 6.96], [8.23, 40.06], [64.11, 42.6]]) translate([p[0], p[1], z_perf - 1.2]) cylinder(d = 2.4, h = 1.2);
+    color("#222") block(c6[0], c6[0] + c6[2], c6[1], c6[1] + c6[3], z_ptop + gap_h, z_esp);
     for (x = [8.23, 33.63]) pins(x, 40.06, 15);          // rows 2-16 of the grid
-    for (x = [41.25, 64.11]) pins(x, 42.6, 15);          // rows 1-15
     port(usb, -overhang);  port(com, -overhang);
-    for (x = h2_usb) port(x, -4.6);
     color("silver") block(11.8, 29.8, 22.8, 41.5, z_esp, z_esp + 3.1);
     color("#333")   block(11.8, 29.8, 41.4, 47.8, z_esp, z_esp + 0.8);
+    color("white")  block(led_c6[0] - 1.75, led_c6[0] + 1.75, led_c6[1] - 1.75, led_c6[1] + 1.75, z_esp, z_esp + 1.6);
+}
+
+module h2_board() {
+    color("#222") block(h2[0], h2[0] + h2[2], h2[1], h2[1] + h2[3], z_ptop + gap_h, z_esp);
+    for (x = [41.25, 64.11]) pins(x, 42.6, 15);          // rows 1-15
+    for (x = h2_usb) port(x, -4.6);
     color("silver") block(46.5, 59.7, 32.7, 44.3, z_esp, z_esp + 2.4);
     color("#333")   block(46.5, 59.7, 44.2, 49.6, z_esp, z_esp + 0.8);
     color("#333")   block(45, 50.5, 19.5, 28, z_esp, z_perf + top_h);   // jumper
     color("white") {
-        for (l = [led_c6, led_h2])
-            block(l[0] - 1.75, l[0] + 1.75, l[1] - 1.75, l[1] + 1.75, z_esp, z_esp + 1.6);
+        block(led_h2[0] - 1.75, led_h2[0] + 1.75, led_h2[1] - 1.75, led_h2[1] + 1.75, z_esp, z_esp + 1.6);
         block(led_pwr[0] - 1, led_pwr[0] + 1, led_pwr[1] - 0.6, led_pwr[1] + 0.6, z_esp, z_esp + 0.7);
     }
 }

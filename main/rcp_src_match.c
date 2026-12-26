@@ -1,7 +1,7 @@
 // Copyright (c) 2026 OldGuyDevelopment
 
 /**
- * rcp_src_match.c  –  waiting-data table of the external radio (ESP32-H2)
+ * rcp_src_match.c  –  waiting-data table of the external radio
  *
  * The radio must tell a polling child within microseconds whether data is
  * waiting, so the Zigbee core keeps a table of such children in the radio.
@@ -21,7 +21,7 @@
 #include "ezbee/platform/radio.h"
 #include <string.h>
 
-#define TABLE_SIZE  20      /* CONFIG_IEEE802154_PENDING_TABLE_SIZE of the H2 */
+#define TABLE_SIZE  20      /* CONFIG_IEEE802154_PENDING_TABLE_SIZE of the radio, same on H2 and C6 */
 
 typedef struct {
     uint8_t addr[TABLE_SIZE][8];

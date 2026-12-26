@@ -53,7 +53,7 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE
 # Keep the reason of a crash across the restart (crash_note.c)
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")
 
-# External H2 radio: working removal from its waiting-data table (rcp_src_match.c)
+# External radio: working removal from its waiting-data table (rcp_src_match.c)
 target_link_libraries(${COMPONENT_LIB} INTERFACE
     "-u __wrap_ezb_plat_radio_add_src_match_entry"   # nothing else pulls the file in
     "-Wl,--wrap=ezb_plat_radio_add_src_match_entry"

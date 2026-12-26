@@ -7,7 +7,7 @@
  *
  * The upload goes into the partition that is not running.  After the restart
  * the new firmware is on probation: it has to reach WiFi and start the Zigbee
- * stack, which includes finding the H2 radio.  If it does not manage that
+ * stack, which includes finding the external radio.  If it does not manage that
  * within five minutes, or crashes before, the previous firmware comes back.
  */
 

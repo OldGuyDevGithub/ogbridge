@@ -2,11 +2,11 @@
 
 # OG Bridge
 
-Extend a Zigbee network over WiFi using two bridges, each made of an ESP32-C6 and an ESP32-H2.  
+Extend a Zigbee network over WiFi using two bridges, each made of two small boards: an ESP32-C6 and an ESP32-H2, or two ESP32-C6.  
 Each bridge joins your existing Zigbee network as a router. The two bridges act as **direct radio neighbours over UDP** (a "virtual link"), which stretches the Zigbee mesh across any WiFi-connected locations. Routing and security stay with the Zigbee stack. See [VIRTUAL_LINK.md](VIRTUAL_LINK.md).
 
 ```
-Zigbee device ──► H2+C6 (OG Bridge B) ══UDP/WiFi══ C6+H2 (OG Bridge A) ──► Zigbee2MQTT coordinator
+Zigbee device ──► radio+C6 (OG Bridge B) ══UDP/WiFi══ C6+radio (OG Bridge A) ──► Zigbee2MQTT coordinator
 ```
 
 ---
@@ -18,11 +18,11 @@ Per bridge:
 | Item | Notes |
 |------|-------|
 | ESP32-C6 DevKit | WiFi, tunnel and Zigbee stack. Any variant with 4 MB flash |
-| ESP32-H2 DevKit | Zigbee radio, connected with 4 wires. See [h2_radio/](h2_radio/README.md) for wiring and firmware |
+| Radio board: ESP32-H2 DevKit or a second ESP32-C6 DevKit | Zigbee radio, connected with 4 wires. See [radio/](radio/README.md) for the differences, wiring and firmware |
 | Button | The BOOT button of the C6, or a push button between GPIO1 and GND (no resistor needed) |
 | WS2812B RGB LED | On GPIO8 (built into most ESP32-C6 DevKit boards) |
 
-The C6 has only one radio. Running WiFi and Zigbee on it at once lost about half of the Zigbee frames, and devices could not join behind the tunnel. The single-chip variant is therefore no longer supported.
+The C6 has only one radio. Running WiFi and Zigbee on it at once lost about half of the Zigbee frames, and devices could not join behind the tunnel. That is why each bridge has a second chip for the Zigbee radio, one chip alone is not supported.
 
 There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [case/](case/README.md).
 
@@ -63,9 +63,9 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 
 Requires [ESP-IDF v5.4+](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/) (tested with 5.4; esp-zigbee-lib 2.1.1 targets 5.5.x).
 
-**Without a build environment:** the website installs both chips from the browser (folder `ogbridge-website`, page `firmware.html`). `tools/release.py` puts a new version there, the number is in `version.txt`.
+**Without a build environment:** the website installs both boards from the browser (folder `ogbridge-website`, page `firmware.html`). `tools/release.py` puts a new version there, the number is in `version.txt`.
 
-First flash the radio firmware to the H2, see [h2_radio/](h2_radio/README.md). Then connect the USB cable to the C6:
+First flash the radio firmware to the radio board, see [radio/](radio/README.md). Then connect the USB cable to the main C6:
 
 > Upgrading from v1 firmware: the partition table changed (`zb_nvs` replaces `zb_storage`), so flash the complete image and join the Zigbee network again.
 
@@ -79,7 +79,7 @@ idf.py build flash monitor
 
 Stop the monitor: `Ctrl+]`
 
-If the build stops with "The external ESP32-H2 radio is required", delete the old `sdkconfig` and set the target again.
+If the build stops with "The external radio (second chip) is required", delete the old `sdkconfig` and set the target again.
 
 ### Update over WiFi
 
@@ -90,16 +90,16 @@ curl -H "X-OGBridge: ota" --data-binary @build/ogbridge.bin http://<board-ip>/ot
 ```
 
 - Settings and the Zigbee network are kept. The tunnel is down for about 15 seconds.
-- The new firmware is on probation for a minute: it must reach WiFi and the H2 radio. If it crashes or fails for 5 minutes, the previous version returns. `GET /ota` shows the version and `on probation` or `confirmed`.
+- The new firmware is on probation for a minute: it must reach WiFi and the radio board. If it crashes or fails for 5 minutes, the previous version returns. `GET /ota` shows the version and `on probation` or `confirmed`.
 - Firmware from before 2026-12-25 has a different partition table. Update it once over USB with `idf.py flash`; settings and the Zigbee network are kept.
-- The H2 can only be updated over USB.
+- The radio board can only be updated over USB.
 - There is no password. Anyone in your network can open the web UI and update the board.
 
 ---
 
 ## First-time setup
 
-1. Flash the firmware and connect the H2.
+1. Flash the radio board and the main C6.
 2. Connect your phone or PC to the `ogbridge-XXXXXX` WiFi network (open, no password).
 3. Open `http://192.168.4.1` in a browser.
 4. Enter your home WiFi SSID, password, and the IP address of the peer OG Bridge ESP.
@@ -154,13 +154,13 @@ ogbridge/
 │   ├── udp_comm.c      – UDP transport with confirmed delivery + HELLO to the peer ESP
 │   ├── bridge_status.c – state of the bridge as Zigbee entities
 │   ├── ota.c           – update over WiFi, return to the previous version
-│   ├── rcp_src_match.c – waiting-data table of the H2 radio
+│   ├── rcp_src_match.c – waiting-data table of the external radio
 │   ├── radio_diag.c    – reception statistics and trace (`GET /radio`)
 │   ├── crash_note.c    – logs the last crash after the restart
 │   ├── led_status.c    – WS2812B status LED
 │   └── button.c        – GPIO button (join / factory reset)
 ├── include/            – Shared headers
-├── h2_radio/           – Zigbee radio firmware for the ESP32-H2
+├── radio/              – Zigbee radio firmware for the second chip (ESP32-H2 or ESP32-C6)
 ├── case/               – 3D-printed case
 ├── docs/               – wiring pictures and the script that draws them
 ├── tools/release.py    – puts a build on the website
@@ -187,4 +187,4 @@ Copyright (c) 2026 OldGuyDevelopment
 - **Not allowed without written permission:** selling this software or devices with it, or any other commercial use.
 - **Name and logos** of OG Bridge and OldGuyDevelopment are not covered by these licenses.
 
-Third-party components keep their own licenses, among them ESP-IDF, esp-zigbee-lib and led_strip by Espressif (Apache 2.0) and OpenThread (BSD 3-Clause) in the H2 radio firmware.
+Third-party components keep their own licenses, among them ESP-IDF, esp-zigbee-lib and led_strip by Espressif (Apache 2.0) and OpenThread (BSD 3-Clause) in the radio firmware.
