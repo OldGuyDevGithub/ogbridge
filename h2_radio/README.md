@@ -26,10 +26,11 @@ Same for both pairs. The names are the ones printed on the boards.
 
 ![Wiring, seen from above](../docs/wiring.svg)
 
-The pictures show a nanoESP32-C6 by MuseLab (about 28 mm wide, 5V and G at the
-bottom of the right pin row). An ESP32-C6-DevKitC-1 by Espressif works too, but
-its pins are in other places: follow the names, not the picture. Some boards
-say GND instead of G.
+ESP32-C6-WROOM-1 on the metal lid is only the name of the module, and boards of
+different designs use it. The pictures show a board about 28 mm wide with 5V, G,
+9, 18, 19 in the right pin row, from bottom to top, for example the nanoESP32-C6
+by MuseLab. An ESP32-C6-DevKitC-1 by Espressif works too, but its pins are in
+other places: follow the names, not the picture. Some boards say GND instead of G.
 
 On a 5 x 7 cm perfboard, solder side. The wires keep clear of the places where
 the board rests in the [case](../case/README.md):

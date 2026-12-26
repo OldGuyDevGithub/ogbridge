@@ -1,7 +1,7 @@
 # OG Bridge case
 
 Two-part snap case for an ESP32-C6 and an ESP32-H2 board soldered side by side onto a 5 × 7 cm perfboard.
-It fits a nanoESP32-C6 by MuseLab or an identical board (about 28 mm wide, pin rows ten holes apart, BOOT on the left) and an ESP32-H2-DevKitM-1. The ESP32-C6-DevKitC-1 by Espressif is narrower and has its buttons in other places, so it does not fit.
+It fits a C6 board with the ESP32-C6-WROOM-1 module that is about 28 mm wide, with the pin rows ten holes apart and BOOT on the left (for example the nanoESP32-C6 by MuseLab), and an ESP32-H2-DevKitM-1. The ESP32-C6-DevKitC-1 by Espressif has the same module but is narrower and has its buttons in other places, so it does not fit.
 Outside: 74.6 × 62.6 × 23.7 mm.
 
 ![Preview](preview_c6_h2.png)
