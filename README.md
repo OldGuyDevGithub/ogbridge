@@ -63,6 +63,8 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 
 Requires [ESP-IDF v5.4+](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/) (tested with 5.4; esp-zigbee-lib 2.1.1 targets 5.5.x).
 
+**Without a build environment:** the website installs both chips from the browser (folder `ogbridge-website`, page `firmware.html`). `tools/release.py` puts a new version there, the number is in `version.txt`.
+
 First flash the radio firmware to the H2, see [h2_radio/](h2_radio/README.md). Then connect the USB cable to the C6:
 
 > Upgrading from v1 firmware: the partition table changed (`zb_nvs` replaces `zb_storage`), so flash the complete image and join the Zigbee network again.
@@ -159,6 +161,10 @@ ogbridge/
 │   └── button.c        – GPIO button (join / factory reset)
 ├── include/            – Shared headers
 ├── h2_radio/           – Zigbee radio firmware for the ESP32-H2
+├── case/               – 3D-printed case
+├── docs/               – wiring pictures and the script that draws them
+├── tools/release.py    – puts a build on the website
+├── version.txt         – version of both firmwares
 ├── z2m_converter/      – picture and German names for Zigbee2MQTT (optional)
 ├── partitions.csv      – Custom 4 MB partition table
 └── sdkconfig.defaults  – Build configuration defaults

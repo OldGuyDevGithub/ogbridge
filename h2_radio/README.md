@@ -17,12 +17,27 @@ as radio it was 90 %, with no lost pings, and joining works.
 
 Same for both pairs. The names are the ones printed on the boards.
 
-| ESP32-C6-DevKitC-1 | ESP32-H2-DevKitM-1 | Purpose |
+| ESP32-C6 | ESP32-H2-DevKitM-1 | Purpose |
 |---|---|---|
 | 10 | 5 | H2 sends |
 | 11 | 4 | C6 sends |
 | 5V | 5V | supply for the second board |
 | G | G | ground, any G pin |
+
+![Wiring, seen from above](../docs/wiring.svg)
+
+The pictures show a nanoESP32-C6 by MuseLab (about 28 mm wide, 5V and G at the
+bottom of the right pin row). An ESP32-C6-DevKitC-1 by Espressif works too, but
+its pins are in other places: follow the names, not the picture. Some boards
+say GND instead of G.
+
+On a 5 x 7 cm perfboard, solder side. The wires keep clear of the places where
+the board rests in the [case](../case/README.md):
+
+![Solder side](../docs/board-bottom.svg)
+
+Where the boards sit: [docs/board-top.svg](../docs/board-top.svg). All pictures
+are drawn by [docs/wiring.py](../docs/wiring.py).
 
 - **Plug in only one USB cable at a time**, at the C6 or at the H2. The other
   board is supplied through the 5V wire.

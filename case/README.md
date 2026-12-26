@@ -1,12 +1,13 @@
 # OG Bridge case
 
 Two-part snap case for an ESP32-C6 and an ESP32-H2 board soldered side by side onto a 5 × 7 cm perfboard.
+It fits a nanoESP32-C6 by MuseLab or an identical board (about 28 mm wide, pin rows ten holes apart, BOOT on the left) and an ESP32-H2-DevKitM-1. The ESP32-C6-DevKitC-1 by Espressif is narrower and has its buttons in other places, so it does not fit.
 Outside: 74.6 × 62.6 × 23.7 mm.
 
 ![Preview](preview_c6_h2.png)
 
 - The perfboard rests on its four corners and on four bars that reach 10 mm below it from the front and back wall, with 7 mm of room for pins and solder. Pegs reach 3 mm through its corner holes, so it does not slip off while the case is open. The closed lid holds it down.
-- Only the USB port of the C6 that is marked `USB` is open (the right one, antennas pointing up). The rounded opening (14.6 × 8.6 mm) fits the moulded part of the plug.
+- Only the right USB port of the C6 is open (antennas pointing up). Depending on the board it is marked `USB` or `ESP32C6`. The rounded opening (14.6 × 8.6 mm) fits the moulded part of the plug.
 - The lid has openings for the status LED of the C6, the RGB LED of the H2 (not used by the current firmware) and the small 3.3 V LED of the H2.
 - `RESET` and `JOIN` press the RST and BOOT buttons of the C6 through two spring tongues in the lid, shaped like a lollipop. The plastic itself pushes them back.
 - The logo and the button names are engraved 0.6 mm deep. The company logo is raised on the floor, below the perfboard.

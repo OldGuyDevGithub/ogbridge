@@ -9,4 +9,5 @@ set(EXTRA_COMPONENT_DIRS "${OT_RCP}/main")
 set(SDKCONFIG_DEFAULTS "${OT_RCP}/sdkconfig.defaults;${CMAKE_CURRENT_LIST_DIR}/sdkconfig.defaults")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+file(STRINGS "${CMAKE_CURRENT_LIST_DIR}/../version.txt" PROJECT_VER)   # one version for both chips
 project(ogbridge_h2_radio)
