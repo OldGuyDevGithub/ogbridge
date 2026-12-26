@@ -1,7 +1,7 @@
 # Copyright (c) 2026 OldGuyDevelopment
 # Draws the wiring pictures of the building instructions as SVG, all lettering as outlines.
 #   python wiring.py <archivo.woff2> <output folder> <de|en> <h2|c6>        needs fonttools and brotli
-# h2 = ESP32-H2 as radio, c6 = a second ESP32-C6 as radio (one row higher than the main C6: its right pin row then sits where that of the H2 is).
+# h2 = ESP32-H2 as radio, c6 = a second ESP32-C6 as radio, at the same height as the main C6.
 # Positions come from case/ogbridge_c6_h2_case.scad (mm; x = 0 left edge, y = 0 edge at the USB side, seen from above, antennas up).
 import sys
 from fontTools.ttLib import TTFont
@@ -60,14 +60,14 @@ def save(name, w, h, body, title):
 
 # ---- the two boards ------------------------------------------------------------
 P = 2.54
-C6 = dict(x=6.95, w=28.0, y0=-4.4, y1=41.5, l=8.23, r=33.63, top=40.06, mod=(11.8, 29.8, 22.8, 41.4, 47.8), usb=(13.45, 28.3), btn=(12.35, 29.25), led=(20.7, 20.5), dy=0, name=MAIN)
-H2 = dict(x=40.0, w=25.4, y0=-4.4, y1=44.2, l=41.25, r=64.11, top=42.6, mod=(46.5, 59.7, 32.7, 44.3, 49.6), usb=(45.9, 60.4), btn=(46.7, 59.6), led=(46.45, 15.45), dy=0, name=SECOND)
+C6 = dict(x=6.95, w=28.0, y0=-4.4, y1=41.5, l=8.23, r=33.63, top=40.06, mod=(11.8, 29.8, 22.8, 41.4, 47.8), usb=(13.45, 28.3), btn=(12.35, 29.25), led=(20.7, 20.5), name=MAIN)
+H2 = dict(x=40.0, w=25.4, y0=-4.4, y1=44.2, l=41.25, r=64.11, top=42.6, mod=(46.5, 59.7, 32.7, 44.3, 49.6), usb=(45.9, 60.4), btn=(46.7, 59.6), led=(46.45, 15.45), name=SECOND)
 if TWO:
-    dx, dy = 30.58, P; H2 = {k: v + dx if k in 'xlr' else v + dy if k in ('y0', 'y1', 'top', 'dy') else v for k, v in C6.items()}
-    m = C6['mod']; H2.update(mod=(m[0] + dx, m[1] + dx, m[2] + dy, m[3] + dy, m[4] + dy), usb=tuple(u + dx for u in C6['usb']), btn=tuple(u + dx for u in C6['btn']), led=(C6['led'][0] + dx, C6['led'][1] + dy), name=SECOND)
+    dx = 30.58; m = C6['mod']; H2 = {k: v + dx if k in 'xlr' else v for k, v in C6.items()}
+    H2.update(mod=(m[0] + dx, m[1] + dx, *m[2:]), usb=tuple(u + dx for u in C6['usb']), btn=tuple(u + dx for u in C6['btn']), led=(C6['led'][0] + dx, C6['led'][1]), name=SECOND)
 def knobs(b, X, Y, S):
     s = ''; sub = '#97a3b4'
-    bt = ('BOOT', 'RST') if b is C6 or TWO else ('RST', 'BOOT'); v = 8.75 + b['dy']
+    bt = ('BOOT', 'RST') if b is C6 or TWO else ('RST', 'BOOT'); v = 8.75
     for u, n in zip(b['btn'], bt): s += rect(X(u - 1.6), Y(v + 1.6), 3.2 * S, 3.2 * S, '#8f9aa8', 3) + circ(X(u), Y(v), .85 * S, '#20262e') + text(X(u), Y(v - 3.05), n, 1.35 * S, sub, 'middle')
     return s
 def board(b, X, Y, S):
@@ -90,7 +90,7 @@ def board(b, X, Y, S):
 WAY = [(10, 9, 9.5, 11.2), (11, 8, 10.5, 11.2)]      # both data wires: row on the C6, row on the H2, lane (in rows), x where it goes up to the lane
 POWER = [(2, 14, 13), (3, 13, 14)]                       # wire, row on the C6 (right side), row on the H2
 if TWO: WAY = [(10, 4, 3.5, 11.2), (11, 3, 2.5, 13.8)]; POWER = [(2, 14, 14), (3, 0, 0)]
-SUF = '-c6' if TWO else ''
+SUF = '-c6' if TWO else ''; ROW = 3 if TWO else 2              # ROW: first pin of the radio board on the perfboard
 def poly(pts, r=11):
     """line through the points with round corners"""
     d = f'M{pts[0][0]:.1f} {pts[0][1]:.1f}'
@@ -150,15 +150,14 @@ def sitz():
     for c in range(1, 25):
         on = c in mark; s += (rect(X(gx(c)) - 21, 54, 42, 38, o, 8) if on else '') + text(X(gx(c)), 82, str(c), 26 if on else 20, '#fff' if on else MUTED, 'middle', on)
     for c, x in mark.items(): s += path(f'M{X(x):.1f} 98V{Y(H2["top"] if c > 12 else C6["top"]) - 16:.1f}', '#fff', 3, 'stroke-dasharray="4 9"')
-    for x, on_, d in ((44, 3, 1), (W_ - 44, 2, -1)):
+    for x, on_, d in ((44, 3, 1), (W_ - 44, ROW, -1)):
         for r in range(1, 19):
             on = r == on_; s += (rect(x - 21, Y(gy(r)) - 18, 42, 36, o, 8) if on else '') + text(x, Y(gy(r)) + 8, str(r), 26 if on else 20, '#fff' if on else MUTED, 'middle', on)
         b = C6 if d > 0 else H2; s += path(f'M{x + 32 * d} {Y(gy(on_)):.1f}H{X(b["l"] if d > 0 else b["r"]) - 16 * d:.1f}', '#fff', 3, 'stroke-dasharray="4 9"')
     t = ('Spalte', 'Reihe', 'Die USB-Buchsen ragen etwa 5 mm über den Rand') if DE else ('Column', 'Row', 'The USB ports stick out about 5 mm')
-    if TWO: t = t[:2] + (f'Die USB-Buchsen des {MAIN} ragen etwa 5 mm über den Rand' if DE else f'The USB ports of the {MAIN} stick out about 5 mm',)
     s += text(X(gx(1)) - 12, 36, t[0], 26, INK, bold=True) + text(8, Y(50) + 22, t[1], 26, INK, bold=True) + text(X(35), H_ - 14, t[2], 26, INK, 'middle')
     a, b, c = (MAIN, SECOND, 14) if TWO else ('C6', 'H2', 15)
-    save(('platine-oben' if DE else 'board-top') + SUF, W_, H_, s, f'Lochrasterplatine von oben: {a} mit den Stiftreihen in Spalte 2 und 12 ab Reihe 3, {b} in Spalte {c} und 24 ab Reihe 2' if DE else f'Perfboard from above: pin rows of the {a} in columns 2 and 12 from row 3, of the {b} in columns {c} and 24 from row 2')
+    save(('platine-oben' if DE else 'board-top') + SUF, W_, H_, s, f'Lochrasterplatine von oben: {a} mit den Stiftreihen in Spalte 2 und 12 ab Reihe 3, {b} in Spalte {c} und 24 ab Reihe {ROW}' if DE else f'Perfboard from above: pin rows of the {a} in columns 2 and 12 from row 3, of the {b} in columns {c} and 24 from row {ROW}')
 
 # ---- 3  the solder side ----------------------------------------------------------------
 def loeten():
@@ -198,7 +197,7 @@ def usb(name, at, title):
         s += text(X((m[0] + m[1]) / 2), Y((m[2] + m[3]) / 2) + 13, (('Haupt', 'Funk') if DE else ('main', 'radio'))[q is H2] if TWO else q['name'][-2:], 38, NAVY, 'middle', True)
         for j, u in enumerate(q['usb']): s += rect(X(u - 4.3), Y(q['y0'] + 6.4), 8.6 * S, 7 * S, '#aab4c0', 7, 'stroke="#7d8896" stroke-width="2"') + text(X(u), Y(q['y0'] + 3.2), ('UART', 'USB')[j], 21, NAVY, 'middle', True)
     b, o = (C6, H2) if at == 'C6' else (H2, C6); u = b['usb'][1]; v = sum(o['usb']) / 2; y = Y(-11)
-    s += path(f'M{X(u):.1f} {y:.1f}V{H_ - 9}', MUTED, 18) + rect(X(u) - 34, Y(b['dy'] - 5.2), 68, 56, MUTED, 9) + rect(X(u) - 23, Y(b['dy'] - 3.6), 46, 14, '#cfd6df', 3)
+    s += path(f'M{X(u):.1f} {y:.1f}V{H_ - 9}', MUTED, 18) + rect(X(u) - 34, Y(-5.2), 68, 56, MUTED, 9) + rect(X(u) - 23, Y(-3.6), 46, 14, '#cfd6df', 3)
     s += circ(X(u) - 72, y, 27, '#1d8a4b') + path(f'M{X(u) - 84:.1f} {y:.1f}l9 10l16 -20', '#fff', 7) + circ(X(v), y, 27, '#d93636') + path(f'M{X(v) - 10:.1f} {y - 10:.1f}l20 20m0 -20l-20 20', '#fff', 7)
     save(name, W_, H_, s, title)
 

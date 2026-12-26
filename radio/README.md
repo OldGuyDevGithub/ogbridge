@@ -57,8 +57,7 @@ Where the boards sit: [docs/board-top.svg](../docs/board-top.svg). Keep the
 
 ![Wiring with two C6, seen from above](../docs/wiring-c6.svg)
 
-The radio C6 sits one hole higher than the main C6. Only then its last pin
-stays clear of the corner support in the case.
+Both C6 sit at the same height, side by side.
 
 ![Where the two C6 sit](../docs/board-top-c6.svg)
 

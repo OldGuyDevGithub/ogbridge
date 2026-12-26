@@ -3,8 +3,8 @@
 // OG Bridge case for an ESP32-C6 and an ESP32-H2 board soldered side by side
 // onto a 5 x 7 cm perfboard, or for two ESP32-C6 boards (radio = "c6").
 //
-// The base is the same for both.  The second C6 sits one hole higher than the
-// main one, so its right pin row is exactly where that of the H2 would be.
+// The base is the same for both.  The two C6 sit side by side at the same
+// height; one corner support is cut out for the last pin of the right one.
 //
 // Two parts: a base with room for the pins below the perfboard and four
 // supports for it, and a snap-in lid with openings for the LEDs.  RST and BOOT
@@ -98,7 +98,8 @@ c6     = [6.95, -4.4, 28.0, 45.9];       // x, y, w, l
 h2     = [40.0, -4.4, 25.4, 48.6];
 com    = 13.45;                          // closed port of the C6
 h2_usb = [45.9, 60.4];
-c6r    = [30.58, 2.54];                  // second C6: offset to the main one (pins in columns 14 and 24, from row 2)
+c6r    = [30.58, 0];                     // second C6: offset to the main one (pins in columns 14 and 24, from row 3)
+c6_pin = [33.63, 4.5];                   // last pin of the main C6, next to its 5V
 two    = radio == "c6";
 shell_w = 9.0;  shell_h = 3.25;  shell_d = 7.4;
 
@@ -190,10 +191,12 @@ module base() {
                 translate([0, 0, floor_t]) linear_extrude(z_lid)
                     outline(wall, corner_r - wall);
             }
-            both_sides() for (y = [hy, perf_d - hy]) {
-                support(y, y < perf_d / 2 ? -1 : 1);
-                if (peg_d > 0) peg(y);
+            difference() {
+                both_sides() for (y = [hy, perf_d - hy]) support(y, y < perf_d / 2 ? -1 : 1);
+                // room for the solder blob at the last pin of the second C6
+                translate([c6_pin[0] + c6r[0], c6_pin[1] + c6r[1], floor_t]) cylinder(r = 1.9, h = pins_h + 1);
             }
+            if (peg_d > 0) both_sides() for (y = [hy, perf_d - hy]) peg(y);
             bars();
             // company logo on the floor, hidden below the perfboard
             if (maker_w > 0) translate([perf_w / 2, 10.8, floor_t - eps]) linear_extrude(maker_h + eps)
@@ -203,8 +206,9 @@ module base() {
         // USB opening
         round_slot(usb_hole, oy0 - 1, iy0 + 0.1);
         round_slot(usb_dish, oy0 - 1, oy0 + usb_dish[2]);
-        // the closed port next to it gets a little more room
-        block(com - 5.2, com + 5.2, iy0 - 0.4, iy0 + eps, z_esp - 0.8, z_lid + 1);
+        // the closed ports get a little more room, also those of a second C6
+        for (x = [com, com + c6r[0], usb + c6r[0]])
+            block(x - 5.2, x + 5.2, iy0 - 0.4, iy0 + eps, z_esp - 0.8, z_lid + 1);
         // slots for a fingernail or screwdriver, between the snaps
         both_sides() block(ox0 - 1, ox0 + 1.0, 28.8, 33.8, z_lid - 1.0, z_lid + 1);
     }
@@ -308,14 +312,15 @@ module board() {
             translate([hx, y, 0]) cylinder(d = 3, h = 50);
     }
     // solder blob of the H2 end pin and the wire around the USB side
-    color("silver") block(62.8, 67.9, 5.8, 8, z_perf - 2, z_perf);
+    if (!two) color("silver") block(62.8, 67.9, 5.8, 8, z_perf - 2, z_perf);
     color("orange") {
         block(3, 40, -4.5, -2.5, z_ptop + 0.8, z_ptop + 2.4);
         block(4.2, 5.9, -3, 13.5, z_ptop + 0.1, z_ptop + 1.8);   // pushed aside, next to the peg
     }
     c6_board();
     if (two) translate([c6r[0], c6r[1], 0]) c6_board(); else h2_board();
-    color("silver") for (p = [[8.23, 4.5], [64.11, 6.96], [8.23, 40.06], [64.11, 42.6]]) translate([p[0], p[1], z_perf - 1.2]) cylinder(d = 2.4, h = 1.2);
+    color("silver") for (p = two ? [[8.23, 4.5], [64.21, 4.5], [8.23, 40.06], [64.21, 40.06]]
+                                      : [[8.23, 4.5], [64.11, 6.96], [8.23, 40.06], [64.11, 42.6]]) translate([p[0], p[1], z_perf - 1.2]) cylinder(d = 2.4, h = 1.2);
 }
 
 module c6_board() {

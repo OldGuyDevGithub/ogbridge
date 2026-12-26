@@ -14,7 +14,7 @@ Outside: 74.6 × 62.6 × 23.7 mm.
 
 > **Test-printed on 2026-12-25, fits one assembled unit.** The lettering on the lid was changed afterwards (larger, new name), that lid has not been printed yet. Positions were measured in photos of these boards (about ±0.4 mm), so check the measurements below if yours are soldered differently.
 >
-> **Two C6: not printed or tried with real boards yet** (2026-12-26). In the model nothing touches.
+> **Two C6: not printed or tried with real boards yet** (2026-12-26). In the model nothing touches. For the last pin of the second C6, one corner support of the base got a cut-out after the test print.
 
 ## Check your board
 
@@ -26,7 +26,7 @@ Outside: 74.6 × 62.6 × 23.7 mm.
 | Underside of the perfboard to the top of the H2 jumper | 13 mm (measured), plus 0.5 mm of air | `top_h`, `air` |
 | C6 USB port past the edge of the perfboard | 5 mm | `overhang` |
 | Corner holes, centre to centre | about 64.7 × 43.8 mm, 3 mm wide; the pegs allow ±0.6 mm | `hole_dx`, `hole_dy`, `peg_d` |
-| Position on the hole grid, antennas pointing up | counted from the left: pins of the main C6 in columns 2 and 12, first pin in row 3. H2 in columns 15 and 24, second C6 in columns 14 and 24, first pin in row 2 for both ([picture](../docs/board-top.svg), [with two C6](../docs/board-top-c6.svg)) | `usb`, `led_c6`, `led_h2`, `led_pwr`, `c6r` |
+| Position on the hole grid, antennas pointing up | counted from the left: pins of the main C6 in columns 2 and 12, first pin in row 3. Second C6 in columns 14 and 24, also from row 3. H2 in columns 15 and 24, first pin in row 2 ([picture](../docs/board-top.svg), [with two C6](../docs/board-top-c6.svg)) | `usb`, `led_c6`, `led_h2`, `led_pwr`, `c6r` |
 
 `btn_h` matters most: if it is too small, the closed lid keeps a button pressed and the board does not start or keeps resetting. There is about 0.7 mm of free travel. If a tongue still touches, shorten its plunger with a file; if it does not reach the button, reduce `btn_gap`.
 
