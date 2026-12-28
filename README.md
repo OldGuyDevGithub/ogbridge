@@ -30,7 +30,7 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 
 ## Features
 
-- **WiFi setup portal** – on first boot the board opens an AP (`ogbridge-XXXXXX`). Connect and open `http://192.168.4.1` to enter your home WiFi credentials and the peer ESP's IP address.
+- **WiFi setup portal** – on first boot the board opens an AP (`ogbridge-XXXXXX`). Connect and open `http://192.168.4.1`, choose your WiFi from the list with signal strength and enter the password. If the connection fails, the page says why: wrong password, network not found or signal too weak.
 - **Web UI always available** – once connected to your router the config page is reachable at the board's local IP.
 - **Zigbee router** – joins an existing network (does not create its own); esp-zigbee-lib 2.x (no ZBOSS).
 - **Virtual link** – MAC frames for the peer go over UDP, broadcasts go over the air and UDP. Only the configured peer IP is accepted.
@@ -102,8 +102,9 @@ curl -H "X-OGBridge: ota" --data-binary @build/ogbridge.bin http://<board-ip>/ot
 1. Flash the radio board and the main C6.
 2. Connect your phone or PC to the `ogbridge-XXXXXX` WiFi network (open, no password).
 3. Open `http://192.168.4.1` in a browser.
-4. Enter your home WiFi SSID, password, and the IP address of the peer OG Bridge ESP.
-5. Click **Save & Restart** – the board reboots and connects to your router.
+4. Choose your WiFi from the list and enter the password. Below about -75 dBm the connection does not last, put the board closer to the router or a repeater. For a hidden network tick **Advanced settings** and enter the name by hand.
+5. Click **Save & Restart** – the board reboots and connects to your router. If the LED blinks blue again after a minute, open the page again, the reason is at the top.
+   Once both boards are in your WiFi, open each one at its own IP address and enter the IP address of the other one.
 6. In Zigbee2MQTT → click **Permit join (All)**.
 7. Hold the button for **5 seconds** – the board scans and joins the Zigbee network.
 8. Do steps 6–7 for **both** boards near the coordinator, then move the remote board to its location (see [VIRTUAL_LINK.md](VIRTUAL_LINK.md#commissioning)).
@@ -139,6 +140,23 @@ In Zigbee2MQTT (not in Home Assistant) open **Settings → Dev console → Exter
 
 It is needed once and applies to every bridge, also to those that join later. Names can be changed in `VALUES` in the file.
 
+### Optional: fitting icons in ZHA
+
+Without help ZHA shows most values with an eye, the icon for "unknown", and a tick for Tunnel problem = on. The included description tells ZHA what the values are: Tunnel becomes connected / disconnected, Tunnel problem becomes OK / problem, the WiFi signal gets its unit and icon, the times get a clock. Missed messages and Lost packets keep the eye. The bridges do not have to join again, the entities stay the same.
+
+1. In the configuration folder of Home Assistant, next to `configuration.yaml`, create the folder `custom_zha_quirks` and copy [`zha_quirk/ogbridge.py`](zha_quirk/ogbridge.py) into it.
+2. Add to `configuration.yaml`:
+
+   ```yaml
+   zha:
+     custom_quirks_path: /config/custom_zha_quirks/
+   ```
+
+   If there is a line `zha:` already, only add the second line below it.
+3. Restart Home Assistant.
+
+Tested with ZHA 2.5.2 (Home Assistant 2026.12) on a simulated bridge, see `tools/test_zha_quirk.py`.
+
 ---
 
 ## Project structure
@@ -148,6 +166,7 @@ ogbridge/
 ├── main/               – Application source (C)
 │   ├── main.c          – Boot sequence
 │   ├── wifi.c          – AP/STA WiFi with fallback
+│   ├── wifi_setup.c    – Network list and failure reason for the setup page (test: tools/test_wifi_setup.c)
 │   ├── webserver.c     – HTTP config UI + captive portal
 │   ├── zigbee_driver.c – Zigbee router (esp-zigbee-lib 2.x)
 │   ├── zb_vlink.c      – virtual link: radio TX wrap + RX injection
@@ -155,6 +174,7 @@ ogbridge/
 │   ├── bridge_status.c – state of the bridge as Zigbee entities
 │   ├── ota.c           – update over WiFi, return to the previous version
 │   ├── rcp_src_match.c – waiting-data table of the external radio
+│   ├── rcp_rx_channel.c – channel of received frames, dropped by ESP-IDF for the external radio
 │   ├── radio_diag.c    – reception statistics and trace (`GET /radio`)
 │   ├── crash_note.c    – logs the last crash after the restart
 │   ├── led_status.c    – WS2812B status LED
@@ -166,6 +186,7 @@ ogbridge/
 ├── tools/release.py    – puts a build on the website
 ├── version.txt         – version of both firmwares
 ├── z2m_converter/      – picture and German names for Zigbee2MQTT (optional)
+├── zha_quirk/          – icons and units for ZHA (optional, test: tools/test_zha_quirk.py)
 ├── partitions.csv      – Custom 4 MB partition table
 └── sdkconfig.defaults  – Build configuration defaults
 ```
