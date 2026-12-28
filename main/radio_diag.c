@@ -16,6 +16,7 @@
 #include "radio_diag.h"
 #include "bridge_status.h"
 #include "mac_frame.h"
+#include "rcp_rx_channel.h"
 #include "log_sink.h"
 #include "zb_vlink.h"
 #include "esp_zigbee.h"
@@ -228,6 +229,7 @@ void __wrap_ezb_plat_radio_transmit_done(ezb_radio_frame_t *frame, ezb_radio_fra
 
 void __wrap_ezb_plat_radio_receive_done(ezb_radio_frame_t *frame, ezb_err_t error)
 {
+    if (frame) rcp_set_rx_channel(frame);
     if (error == EZB_ERR_NONE && frame && frame->psdu && frame->length > FCS_LEN) {
         uint8_t len = (uint8_t)(frame->length - FCS_LEN);
         trace_t t   = { .t_us = esp_timer_get_time() };

@@ -4,7 +4,8 @@
  * wifi.c
  *
  * Boot logic:
- *   No NVS config      → AP mode "ogbridge-XXXXXX" (open, 192.168.4.1)
+ *   No NVS config      → look for networks, then AP mode "ogbridge-XXXXXX"
+ *                        (open, 192.168.4.1)
  *   NVS has config     → STA mode; tries 10 times, falls back to AP on failure,
  *                        restarts every 5 min to try again
  *   STA connected      → webserver stays running on the STA IP
@@ -13,6 +14,8 @@
  *  - Only the netif for the active mode is created (AP OR STA, not both).
  *  - When falling back STA→AP the STA netif is destroyed first to avoid
  *    a duplicate-netif crash.
+ *  - The setup page offers the networks found just before the setup AP opened.
+ *    Searching again switches the station on for a moment, next to the AP.
  *  - WIFI_STORAGE_RAM prevents reading stale credentials from the WiFi
  *    driver's own NVS area.
  *  - WIFI_EVENT_AP_START is awaited before returning so the SSID is
@@ -20,6 +23,7 @@
  */
 
 #include "wifi.h"
+#include "wifi_setup.h"
 #include "led_status.h"
 #include "esp_wifi.h"
 #include "esp_netif.h"
@@ -30,6 +34,7 @@
 #include "nvs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
+#include <stdlib.h>
 #include <string.h>
 
 static const char *TAG = "WiFi";
@@ -46,6 +51,32 @@ static int                s_retries   = 0;
 static wifi_app_mode_t    s_app_mode  = WIFI_APP_MODE_SETUP;
 static bool               s_connected = false;
 static esp_netif_t       *s_sta_netif = NULL;  /* kept so we can destroy it */
+static volatile bool      s_use_sta   = false; /* connect and stay connected; not while only searching */
+
+/* What the setup page shows */
+static wifi_net_t         s_nets[WIFI_NETS_MAX];
+static int                s_net_count = 0;
+
+/* How the first connection went */
+static volatile bool      s_accepted  = false; /* the access point let us in */
+static volatile bool      s_refused   = false; /* it turned us away at the password */
+static volatile uint8_t   s_reason    = 0;     /* last disconnect reason */
+static wifi_fail_t        s_fail      = WIFI_FAIL_NONE;
+static int8_t             s_fail_dbm  = 0;
+
+static bool is_password_reason(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_AUTH_EXPIRE:               /* WPA3 ends like this too */
+    case WIFI_REASON_MIC_FAILURE:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+        return true;
+    default:
+        return false;
+    }
+}
 
 /* ------------------------------------------------------------------ */
 /*  Event handler                                                       */
@@ -69,11 +100,17 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
             break;
         }
         case WIFI_EVENT_STA_START:
-            esp_wifi_connect();
+            if (s_use_sta) esp_wifi_connect();
+            break;
+        case WIFI_EVENT_STA_CONNECTED:
+            s_accepted = true;      /* sent after the password was checked */
             break;
         case WIFI_EVENT_STA_DISCONNECTED: {
             wifi_event_sta_disconnected_t *disc = data;
             s_connected = false;
+            if (!s_use_sta) break;
+            s_reason = disc->reason;
+            if (is_password_reason(disc->reason)) s_refused = true;
             if (s_retries < MAX_RETRIES) {
                 s_retries++;
                 ESP_LOGW(TAG, "WiFi disconnected (reason %d) – retry %d/%d",
@@ -109,6 +146,80 @@ static void wifi_event_handler(void *arg, esp_event_base_t base,
         ESP_LOGI(TAG, "==============================================");
         xEventGroupSetBits(s_evg, BIT_STA_GOT_IP);
     }
+}
+
+/* ------------------------------------------------------------------ */
+/*  Search for networks                                                 */
+/* ------------------------------------------------------------------ */
+static wifi_lock_t lock_of(wifi_auth_mode_t mode)
+{
+    switch (mode) {
+    case WIFI_AUTH_OPEN:
+        return WIFI_LOCK_OPEN;
+    case WIFI_AUTH_WPA2_PSK:
+    case WIFI_AUTH_WPA_WPA2_PSK:
+    case WIFI_AUTH_WPA3_PSK:
+    case WIFI_AUTH_WPA2_WPA3_PSK:
+    case WIFI_AUTH_WPA3_EXT_PSK:
+    case WIFI_AUTH_WPA3_EXT_PSK_MIXED_MODE:
+        return WIFI_LOCK_PASSWORD;
+    default:
+        return WIFI_LOCK_UNSUPPORTED;
+    }
+}
+
+bool wifi_scan_networks(void)
+{
+    wifi_mode_t mode;
+    if (esp_wifi_get_mode(&mode) != ESP_OK) return false;
+    /* The setup AP alone cannot search. */
+    if (mode == WIFI_MODE_AP && esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK) return false;
+
+    /* Right after a disconnect the driver may still be busy */
+    esp_err_t err = ESP_FAIL;
+    for (int i = 0; i < 5 && err != ESP_OK; i++) {
+        if (i) vTaskDelay(pdMS_TO_TICKS(200));
+        err = esp_wifi_scan_start(NULL, true);
+    }
+
+    uint16_t          n    = 0;
+    wifi_ap_record_t *recs = NULL;
+    if (err == ESP_OK) {
+        esp_wifi_scan_get_ap_num(&n);
+        if (n > 40) n = 40;                 /* strongest first */
+        recs = malloc((n ? n : 1) * sizeof(*recs));
+        err  = recs ? esp_wifi_scan_get_ap_records(&n, recs) : ESP_ERR_NO_MEM;
+    }
+    if (err == ESP_OK) {
+        s_net_count = 0;
+        ESP_LOGI(TAG, "Search: %u access point(s)", n);
+        for (int i = 0; i < n; i++) {
+            const char *ssid = (const char *)recs[i].ssid;
+            ESP_LOGI(TAG, "  ch %2u  %4d dBm  auth %d  '%s'",
+                     recs[i].primary, recs[i].rssi, recs[i].authmode, ssid);
+            wifi_list_add(s_nets, &s_net_count, ssid, recs[i].rssi, lock_of(recs[i].authmode));
+        }
+    } else {
+        esp_wifi_clear_ap_list();
+        ESP_LOGW(TAG, "Search failed: %s", esp_err_to_name(err));
+    }
+    free(recs);
+
+    if (mode == WIFI_MODE_AP) esp_wifi_set_mode(WIFI_MODE_AP);
+    return err == ESP_OK;
+}
+
+int wifi_get_networks(const wifi_net_t **list)
+{
+    *list = s_nets;
+    return s_net_count;
+}
+
+wifi_fail_t wifi_get_failure(int8_t *dbm, uint8_t *reason)
+{
+    *dbm    = s_fail_dbm;
+    *reason = s_reason;
+    return s_fail;
 }
 
 /* ------------------------------------------------------------------ */
@@ -163,28 +274,6 @@ static void start_ap_mode(void)
 }
 
 /* ------------------------------------------------------------------ */
-/*  Diagnostics: after a failed connect, log what the STA can see so    */
-/*  "AP not found" (reason 201) can be told apart from a deaf radio.    */
-/* ------------------------------------------------------------------ */
-static void log_scan(const char *wanted)
-{
-    if (esp_wifi_scan_start(NULL, true) != ESP_OK) {
-        ESP_LOGW(TAG, "Diagnostic scan failed to start");
-        return;
-    }
-    uint16_t n = 20;
-    static wifi_ap_record_t recs[20];   /* too big for the main task stack */
-    esp_wifi_scan_get_ap_records(&n, recs);
-    ESP_LOGW(TAG, "Diagnostic scan: %u AP(s) visible", n);
-    for (int i = 0; i < n; i++) {
-        ESP_LOGW(TAG, "  %c ch %2u  %4d dBm  auth %d  '%s'",
-                 strcmp((const char *)recs[i].ssid, wanted) == 0 ? '*' : ' ',
-                 recs[i].primary, recs[i].rssi, recs[i].authmode,
-                 (const char *)recs[i].ssid);
-    }
-}
-
-/* ------------------------------------------------------------------ */
 /*  After a power cut the router may need longer to boot than we do.    */
 /*  The setup AP must not be the end then: restart and try again,       */
 /*  unless somebody is using it.                                        */
@@ -218,8 +307,9 @@ static void start_sta_mode(const char *ssid, const char *password)
     s_sta_netif = esp_netif_create_default_wifi_sta();
 
     wifi_config_t cfg = { 0 };
-    strlcpy((char *)cfg.sta.ssid,     ssid,     sizeof(cfg.sta.ssid));
-    strlcpy((char *)cfg.sta.password, password, sizeof(cfg.sta.password));
+    /* Both may fill their field completely, without a 0 at the end */
+    memcpy(cfg.sta.ssid,     ssid,     strnlen(ssid,     sizeof(cfg.sta.ssid)));
+    memcpy(cfg.sta.password, password, strnlen(password, sizeof(cfg.sta.password)));
     cfg.sta.threshold.authmode =
         (strlen(password) > 0) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
     /* A mesh has several access points with this SSID.  The default fast scan
@@ -235,6 +325,7 @@ static void start_sta_mode(const char *ssid, const char *password)
     cfg.sta.pmf_cfg.capable  = false;
     cfg.sta.pmf_cfg.required = false;
 
+    s_use_sta = true;
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
     ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
     ESP_ERROR_CHECK(esp_wifi_start());
@@ -255,15 +346,27 @@ static void start_sta_mode(const char *ssid, const char *password)
     if (bits & BIT_STA_GOT_IP) {
         led_status_set(LED_STATE_CONNECTED);
     } else {
-        ESP_LOGE(TAG, "Could not connect to '%s' after %d attempts",
-                 ssid, MAX_RETRIES);
-        log_scan(ssid);
+        s_use_sta = false;
+        wifi_ap_record_t ap;
+        int8_t dbm = esp_wifi_sta_get_ap_info(&ap) == ESP_OK ? ap.rssi : 0;
+        esp_wifi_disconnect();              /* a running attempt would block the search */
+
+        /* The strongest access point of this network counts, also in a mesh */
+        const wifi_net_t *net = wifi_scan_networks()
+                                ? wifi_list_find(s_nets, s_net_count, ssid) : NULL;
+        if (net && (dbm == 0 || net->dbm > dbm)) dbm = net->dbm;
+        s_fail     = wifi_fail_reason(s_accepted, s_refused, dbm);
+        s_fail_dbm = dbm;
+        ESP_LOGE(TAG, "Could not connect to '%s': %s (%d dBm, last reason %d, %d retries)",
+                 ssid, wifi_fail_name(s_fail), dbm, s_reason, s_retries);
         ESP_LOGW(TAG, "Opening the setup AP, next try in %d min", AP_RETRY_MS / 60000);
         esp_wifi_stop();
 
-        /* Destroy the STA netif before creating the AP netif */
+        /* Destroy the STA netif before creating the AP netif.  This also takes it
+         * out of the default handlers: they would use it when the station starts
+         * again for a search. */
         if (s_sta_netif) {
-            esp_netif_destroy(s_sta_netif);
+            esp_netif_destroy_default_wifi(s_sta_netif);
             s_sta_netif = NULL;
         }
 
@@ -306,6 +409,10 @@ void wifi_init(void)
     if (have_config) {
         start_sta_mode(ssid, password);
     } else {
+        ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+        ESP_ERROR_CHECK(esp_wifi_start());
+        wifi_scan_networks();
+        esp_wifi_stop();
         start_ap_mode();
     }
 }

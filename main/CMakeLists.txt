@@ -4,6 +4,7 @@ idf_component_register(
     SRCS
         "main.c"
         "wifi.c"
+        "wifi_setup.c"
         "webserver.c"
         "udp_comm.c"
         "button.c"
@@ -14,6 +15,7 @@ idf_component_register(
         "ota.c"
         "bridge_status.c"
         "rcp_src_match.c"
+        "rcp_rx_channel.c"
         "led_status.c"
         "log_sink.c"
     INCLUDE_DIRS
@@ -59,3 +61,6 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE
     "-Wl,--wrap=ezb_plat_radio_add_src_match_entry"
     "-Wl,--wrap=ezb_plat_radio_clear_src_match_entry"
     "-Wl,--wrap=ezb_plat_radio_clear_src_match_entries")
+
+# External radio: the channel of received frames, needed to join (rcp_rx_channel.c)
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ezb_plat_radio_receive")

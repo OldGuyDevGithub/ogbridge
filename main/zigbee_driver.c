@@ -125,16 +125,19 @@ static void scan_cb(ezb_nwk_active_scan_result_t *r, void *ctx)
             s_nets[s_net_count++] = *r;
         } else {
             bool open = s_nets[i].permit_join || r->permit_join;
+            bool room = s_nets[i].router_capacity || r->router_capacity;
             if (r->rssi > s_nets[i].rssi) s_nets[i] = *r;
-            s_nets[i].permit_join = open;
+            s_nets[i].permit_join     = open;
+            s_nets[i].router_capacity = room;
         }
         return;
     }
     if (s_net_count == 0) ESP_LOGW(TAG, "No Zigbee network in range");
     for (uint8_t i = 0; i < s_net_count; i++) {
-        ESP_LOGI(TAG, "  heard PAN 0x%04x ch %u, best %d dBm, joining %s",
+        ESP_LOGI(TAG, "  heard PAN 0x%04x ch %u, best %d dBm, joining %s%s",
                  s_nets[i].panid, s_nets[i].channel_number, s_nets[i].rssi,
-                 s_nets[i].permit_join ? "OPEN" : "closed");
+                 s_nets[i].permit_join ? "OPEN" : "closed",
+                 s_nets[i].router_capacity ? "" : ", no room for routers");
     }
 }
 

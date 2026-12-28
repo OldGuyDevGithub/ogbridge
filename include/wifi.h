@@ -4,6 +4,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "wifi_setup.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -25,6 +26,15 @@ bool wifi_sta_is_connected(void);
 
 /** Signal of the access point in dBm, 0 when not connected. */
 int8_t wifi_get_rssi(void);
+
+/** Searches for networks (about 3 s, blocks).  Not while a connection is being made. */
+bool wifi_scan_networks(void);
+
+/** Networks of the last search, strongest first. */
+int wifi_get_networks(const wifi_net_t **list);
+
+/** Why the setup AP was opened although a network is configured. */
+wifi_fail_t wifi_get_failure(int8_t *dbm, uint8_t *reason);
 
 #ifdef __cplusplus
 }

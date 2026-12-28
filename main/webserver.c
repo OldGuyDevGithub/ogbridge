@@ -7,6 +7,8 @@
  *
  * Routes:
  *   GET  /        – three-tab UI: Setup + Logging + Firmware
+ *   GET  /networks – networks found, stored name, why the last try failed (JSON)
+ *   POST /networks – searches again first (about 3 s)
  *   POST /save    – persist WiFi credentials + peer IP to NVS, reboot
  *   POST /reset   – wipe NVS, reboot into AP setup mode
  *   GET  /logs    – plain-text log chunk  (?from=<byte-offset>)
@@ -27,6 +29,7 @@
 #include "webserver.h"
 #include "log_sink.h"
 #include "wifi.h"
+#include "wifi_setup.h"
 #include "zigbee_driver.h"
 #include "zb_vlink.h"
 #include "udp_comm.h"
@@ -45,64 +48,22 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <ctype.h>
 
 static const char *TAG = "WEBSERVER";
 
 #define LOG_CHUNK_MAX 4096   /* max bytes returned per /logs request */
 
 /* ------------------------------------------------------------------ */
-/*  Helpers                                                             */
-/* ------------------------------------------------------------------ */
-static void url_decode(char *dst, const char *src, size_t dst_size)
-{
-    char *d       = dst;
-    const char *s = src;
-    while (*s && (size_t)(d - dst) < dst_size - 1) {
-        if (*s == '+') {
-            *d++ = ' '; s++;
-        } else if (*s == '%' && isxdigit((unsigned char)s[1])
-                             && isxdigit((unsigned char)s[2])) {
-            char hex[3] = { s[1], s[2], '\0' };
-            *d++ = (char)strtol(hex, NULL, 16);
-            s += 3;
-        } else {
-            *d++ = *s++;
-        }
-    }
-    *d = '\0';
-}
-
-static void form_get(const char *body, const char *key,
-                     char *value, size_t val_size)
-{
-    char search[48];
-    snprintf(search, sizeof(search), "%s=", key);
-    const char *pos = strstr(body, search);
-    if (!pos) { value[0] = '\0'; return; }
-    pos += strlen(search);
-    const char *end = strchr(pos, '&');
-    size_t len = end ? (size_t)(end - pos) : strlen(pos);
-    if (len >= val_size) len = val_size - 1;
-    char encoded[256] = { 0 };
-    memcpy(encoded, pos, len);
-    url_decode(value, encoded, val_size);
-}
-
-/* ------------------------------------------------------------------ */
 /*  GET /  – two-tab UI (Setup + Logging)                              */
 /* ------------------------------------------------------------------ */
 static esp_err_t get_root(httpd_req_t *req)
 {
-    char ssid_stored[33] = "";
-    char peer_ip[16]     = "";
-    char my_ip[16]       = "192.168.4.1";
+    char peer_ip[16] = "";
+    char my_ip[16]   = "192.168.4.1";
 
     nvs_handle_t nvs_h;
     if (nvs_open("zb_cfg", NVS_READONLY, &nvs_h) == ESP_OK) {
-        size_t len = sizeof(ssid_stored);
-        nvs_get_str(nvs_h, "wifi_ssid", ssid_stored, &len);
-        len = sizeof(peer_ip);
+        size_t len = sizeof(peer_ip);
         nvs_get_str(nvs_h, "peer_ip", peer_ip, &len);
         nvs_close(nvs_h);
     }
@@ -121,7 +82,6 @@ static esp_err_t get_root(httpd_req_t *req)
      * HTML format string – placeholders in order:
      *   %s  my_ip        (info bar)
      *   %s  peer_ip      (info bar, or "not set")
-     *   %s  ssid_stored  (SSID input value)
      *   %s  peer_ip      (peer IP input value)
      *   %s  app version  (firmware tab)
      *   %s  build ID     (firmware tab)
@@ -147,7 +107,7 @@ static esp_err_t get_root(httpd_req_t *req)
         ".pane{background:#1f2937;border-radius:0 8px 8px 8px;padding:16px;display:none;}"
         ".pane.on{display:block;}"
         "label{display:block;margin:10px 0 4px;font-size:13px;color:#9ca3af;}"
-        "input[type=text],input[type=password]{"
+        "input[type=text],input[type=password],select{"
             "width:100%%;padding:8px;background:#111827;"
             "border:1px solid #374151;color:#fff;border-radius:4px;"
             "font-size:14px;box-sizing:border-box;}"
@@ -156,6 +116,17 @@ static esp_err_t get_root(httpd_req_t *req)
         ".save{background:#3b82f6;color:#fff;width:100%%;margin-top:12px;display:block;}"
         ".rst{background:#ef4444;color:#fff;width:100%%;margin-top:8px;display:block;}"
         ".sml{background:#374151;color:#d1d5db;padding:4px 10px;font-size:12px;}"
+        "[hidden]{display:none!important;}"
+        ".row{display:flex;gap:10px;align-items:flex-start;margin-top:6px;}"
+        ".row .hint{flex:1;margin:4px 0 0;}"
+        ".row .btn{white-space:nowrap;padding:7px 10px;}"
+        ".btn:disabled{opacity:.5;}"
+        ".ck{display:flex;align-items:center;gap:8px;cursor:pointer;padding:4px 0;}"
+        ".ck input{width:18px;height:18px;margin:0;}"
+        ".hint{font-size:12px;color:#9ca3af;margin:6px 0 0;}"
+        ".warn{color:#fbbf24;}"
+        ".why{background:#7f1d1d;color:#fff;border-radius:4px;padding:10px 12px;"
+             "font-size:14px;line-height:1.4;margin-bottom:12px;}"
         "#term{background:#030712;color:#a3e635;font-family:monospace;font-size:12px;"
                "padding:10px;height:370px;overflow-y:auto;white-space:pre-wrap;"
                "word-break:break-all;border-radius:4px;}"
@@ -182,16 +153,39 @@ static esp_err_t get_root(httpd_req_t *req)
         "</div>"
         /* ── Setup tab ── */
         "<div id='p0' class='pane on'>"
-          "<form action='/save' method='post'>"
-            "<label>WiFi SSID</label>"
-            "<input type='text' name='ssid' maxlength='32' required"
-                   " value='%s' placeholder='Router SSID'>"
-            "<label>WiFi Password</label>"
-            "<input type='password' name='pass' maxlength='64'"
-                   " placeholder='Leave blank to keep saved'>"
-            "<label>Peer ESP IP</label>"
-            "<input type='text' name='peer_ip' maxlength='15'"
-                   " value='%s' placeholder='192.168.1.x'>"
+          "<div id='why' class='why' hidden></div>"
+          "<form action='/save' method='post' onsubmit='return check()'>"
+            "<label for='net'>WiFi network</label>"
+            "<select id='net' onchange='pick()'><option value=''>Searching&hellip;</option></select>"
+            "<div class='row'>"
+              "<p id='nh' class='hint'></p>"
+              "<button type='button' class='btn sml' id='sc' onclick='load(1)'>Search again</button>"
+            "</div>"
+            "<input type='hidden' name='ssid' id='ssid'>"
+            "<div id='pw'>"
+              "<label for='pass'>WiFi password</label>"
+              "<input type='password' name='pass' id='pass' maxlength='64'"
+                     " autocapitalize='none' autocorrect='off' spellcheck='false'>"
+              "<label class='ck'><input type='checkbox' id='show' onchange='"
+                "document.getElementById(\"pass\").type=this.checked?\"text\":\"password\"'>"
+                " Show password</label>"
+            "</div>"
+            "<div id='peer'>"
+              "<label for='pip'>IP address of the other box</label>"
+              "<input type='text' name='peer_ip' id='pip' maxlength='15' inputmode='decimal'"
+                     " value='%s' placeholder='192.168.1.x'>"
+              "<p class='hint'>Both boxes need the address of the other one. "
+                "You can enter it later, once both are in your WiFi.</p>"
+            "</div>"
+            "<label class='ck'><input type='checkbox' id='adv' onchange='pick()'>"
+              " Advanced settings</label>"
+            "<div id='av' hidden>"
+              "<label for='man'>WiFi name (SSID) by hand, for a hidden network</label>"
+              "<input type='text' id='man' maxlength='32' oninput='pick()'"
+                     " autocapitalize='none' autocorrect='off' spellcheck='false'"
+                     " placeholder='Leave blank to use the list above'>"
+            "</div>"
+            "<p id='er' class='hint warn' role='alert'></p>"
             "<button type='submit' class='btn save'>"
               "&#128190; Save &amp; Restart"
             "</button>"
@@ -346,13 +340,72 @@ static esp_err_t get_root(httpd_req_t *req)
           "x.send(f);"
         "}"
         "function clearTerm(){document.getElementById('term').textContent='';}"
+        /* ── Setup: networks ── */
+        "var $=function(i){return document.getElementById(i);},N={nets:[],saved:''};"
+        "function sig(d){return d>=-65?'good':d>=-75?'ok':d>=-84?'weak':'too weak';}"
+        "function opt(v,t,off){var o=document.createElement('option');"
+          "o.value=v;o.textContent=t;o.disabled=!!off;$('net').appendChild(o);}"
+        "function why(){"
+          "var n='\"'+N.saved+'\"',s=' ('+N.fail_dbm+' dBm)',"
+          "go=' Unplug the box and plug it in closer to the router or a repeater.',"
+          "t={weak_accepted:'The password is right, but the signal of '+n+' is too weak'+s+'.'+go+"
+              "' You do not have to enter anything again.',"
+            "weak:'The signal of '+n+' is too weak'+s+' to log in.'+go,"
+            "password:n+' refused the login. Please check the password.',"
+            "not_found:n+' was not found. The box needs a 2.4 GHz network.',"
+            "no_address:'The password is right, but '+n+' gave the box no IP address. Restart the router or check its DHCP.',"
+            "other:'No connection to '+n+' (reason '+N.reason+').'}[N.fail];"
+          "$('why').hidden=!t;$('why').textContent=t?'Last try: '+t:'';"
+        "}"
+        "function fill(){"
+          "var c=$('net').value||N.saved,seen=0;$('net').textContent='';"
+          "opt('',N.nets.length?'Choose your WiFi':'No network found');"
+          "N.nets.forEach(function(n){if(n.s==N.saved)seen=1;"
+            "opt(n.s,n.s+' – '+(n.a==2?'not supported':sig(n.d))+' ('+n.d+' dBm)',n.a==2);});"
+          "if(N.saved&&!seen)opt(N.saved,N.saved+' – '+(N.now?sig(N.now)+' ('+N.now+' dBm)':'saved, not found now'));"
+          "$('net').value=c;if($('net').selectedIndex<0)$('net').value='';"
+          "why();pick();"
+        "}"
+        "function cur(){"
+          "var m=$('adv').checked?$('man').value:'',v=m||$('net').value,"
+              "n=m?null:N.nets.filter(function(x){return x.s==v;})[0];"
+          "return {s:v,hand:!!m,n:n,keep:!!v&&v==N.saved&&N.has_pass};"
+        "}"
+        "function pick(){"
+          "var c=cur(),n=c.n,w=n&&n.d<-75&&!($('why').textContent&&c.s==N.saved);"
+          "$('av').hidden=!$('adv').checked;$('er').textContent='';"
+          "$('pw').hidden=!!n&&n.a==0;"
+          "$('pass').placeholder=c.keep?'Leave blank to keep the saved one':c.hand?'Leave blank for an open network':'';"
+          "$('nh').className='hint'+(w?' warn':'');"
+          "$('nh').textContent=w?'Very little signal here. Put the box closer to the router or a repeater, or it will lose the connection.':"
+            "n&&n.a==0?'This network is open, it has no password.':'Only 2.4 GHz networks are shown.';"
+        "}"
+        "function check(){"
+          "var c=cur(),p=$('pass').value,e='';"
+          "if(!c.s)e='Choose your WiFi first.';"
+          "else if(new TextEncoder().encode(c.s).length>32)e='This name is too long.';"
+          "else if(c.n&&c.n.a==0)$('pass').value='';"
+          "else if(p?p.length<8:!c.keep&&!c.hand)e=p?'A WiFi password has at least 8 characters.':'Enter the WiFi password.';"
+          "$('er').textContent=e;$('ssid').value=c.s;return !e;"
+        "}"
+        "async function load(again){"
+          "var b=$('sc');b.disabled=true;b.textContent='Searching…';"
+          "for(var i=0;i<8;i++){"
+            "try{var r=await fetch('/networks',{method:again?'POST':'GET',cache:'no-store'});"
+              "if(r.ok){N=await r.json();break;}}catch(e){}"
+            "again=0;"                          /* the phone may lose us while the box searches */
+            "await new Promise(function(f){setTimeout(f,1500);});"
+          "}"
+          "if(N.setup)$('av').appendChild($('peer'));"
+          "fill();b.disabled=false;b.textContent='Search again';"
+        "}"
+        "load(0);"
         "async function setDbg(en){"
           "await fetch('/debug?en='+(en?'1':'0'),{method:'POST'});"
         "}"
         "</script></body></html>";
 
-    size_t buf_size = sizeof(html_fmt) + sizeof(my_ip) + sizeof(ssid_stored)
-                      + 2 * sizeof(peer_ip) + 64;
+    size_t buf_size = sizeof(html_fmt) + sizeof(my_ip) + 2 * sizeof(peer_ip) + 128;
     char *page = malloc(buf_size);
     if (!page) {
         httpd_resp_send_500(req);
@@ -361,7 +414,6 @@ static esp_err_t get_root(httpd_req_t *req)
     snprintf(page, buf_size, html_fmt,
              my_ip,
              peer_ip[0] ? peer_ip : "not set",
-             ssid_stored,
              peer_ip,
              esp_app_get_description()->version,
              esp_app_get_elf_sha256_str(),
@@ -371,6 +423,58 @@ static esp_err_t get_root(httpd_req_t *req)
     httpd_resp_send(req, page, HTTPD_RESP_USE_STRLEN);
     free(page);
     return ESP_OK;
+}
+
+/* ------------------------------------------------------------------ */
+/*  /networks  – what the setup page needs to know                      */
+/* ------------------------------------------------------------------ */
+static esp_err_t get_networks(httpd_req_t *req)
+{
+    char    line[260], name[200], ssid[33] = "";
+    size_t  pass_len = 0;
+    int8_t  dbm;
+    uint8_t reason;
+
+    nvs_handle_t h;
+    if (nvs_open("zb_cfg", NVS_READONLY, &h) == ESP_OK) {
+        size_t len = sizeof(ssid);
+        nvs_get_str(h, "wifi_ssid", ssid, &len);
+        if (nvs_get_str(h, "wifi_pass", NULL, &pass_len) != ESP_OK) pass_len = 0;
+        nvs_close(h);
+    }
+
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "Connection", "close");
+
+    const wifi_net_t *nets;
+    int               count = wifi_get_networks(&nets);
+    wifi_fail_t       fail  = wifi_get_failure(&dbm, &reason);
+
+    json_string(name, sizeof(name), ssid);
+    snprintf(line, sizeof(line), "{\"saved\":%s,", name);
+    httpd_resp_sendstr_chunk(req, line);
+    snprintf(line, sizeof(line),
+             "\"has_pass\":%s,\"setup\":%s,\"now\":%d,"
+             "\"fail\":\"%s\",\"fail_dbm\":%d,\"reason\":%u,\"nets\":[",
+             pass_len > 1 ? "true" : "false",        /* the length counts the final 0 */
+             wifi_get_app_mode() == WIFI_APP_MODE_SETUP ? "true" : "false",
+             wifi_get_rssi(), wifi_fail_name(fail), dbm, reason);
+    httpd_resp_sendstr_chunk(req, line);
+    for (int i = 0; i < count; i++) {
+        json_string(name, sizeof(name), nets[i].ssid);
+        snprintf(line, sizeof(line), "%s{\"s\":%s,\"d\":%d,\"a\":%u}",
+                 i ? "," : "", name, nets[i].dbm, nets[i].lock);
+        httpd_resp_sendstr_chunk(req, line);
+    }
+    httpd_resp_sendstr_chunk(req, "]}");
+    return httpd_resp_sendstr_chunk(req, NULL);
+}
+
+static esp_err_t post_networks(httpd_req_t *req)
+{
+    wifi_scan_networks();                   /* if it fails, the old list stays */
+    return get_networks(req);
 }
 
 /* ------------------------------------------------------------------ */
@@ -389,13 +493,17 @@ static esp_err_t redirect_root(httpd_req_t *req)
 /* ------------------------------------------------------------------ */
 static esp_err_t post_save(httpd_req_t *req)
 {
-    char body[384] = { 0 };
-    int  n         = httpd_req_recv(req, body, sizeof(body) - 1);
-    if (n <= 0) {
-        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Empty body");
+    char   body[384] = { 0 };       /* 32 + 64 characters, each up to 3 in the form */
+    size_t n         = 0;
+    if (req->content_len == 0 || req->content_len >= sizeof(body)) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Empty or too long");
         return ESP_FAIL;
     }
-    body[n] = '\0';
+    while (n < req->content_len) {
+        int got = httpd_req_recv(req, body + n, req->content_len - n);
+        if (got <= 0) return ESP_FAIL;
+        n += (size_t)got;
+    }
 
     char ssid[33]    = { 0 };
     char pass[65]    = { 0 };
@@ -412,8 +520,12 @@ static esp_err_t post_save(httpd_req_t *req)
 
     nvs_handle_t nvs_h;
     ESP_ERROR_CHECK(nvs_open("zb_cfg", NVS_READWRITE, &nvs_h));
+    char   old_ssid[33] = "";
+    size_t old_len      = sizeof(old_ssid);
+    nvs_get_str(nvs_h, "wifi_ssid", old_ssid, &old_len);
     nvs_set_str(nvs_h, "wifi_ssid", ssid);
-    if (strlen(pass) > 0)
+    /* Blank keeps the password, but not that of another network */
+    if (strlen(pass) > 0 || strcmp(ssid, old_ssid) != 0)
         nvs_set_str(nvs_h, "wifi_pass", pass);
     if (strlen(peer_ip) > 0)
         nvs_set_str(nvs_h, "peer_ip", peer_ip);
@@ -427,9 +539,13 @@ static esp_err_t post_save(httpd_req_t *req)
         "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
         "<style>body{font-family:sans-serif;text-align:center;padding:60px;"
         "background:#111827;color:#e5e7eb}</style>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "</head><body>"
         "<h2>&#10003; Saved – rebooting&hellip;</h2>"
-        "<p>The device will now connect to your WiFi network.</p>"
+        "<p>The box now connects to your WiFi, its LED blinks yellow.</p>"
+        "<p><b>Red or green:</b> it worked.</p>"
+        "<p><b>Blue again after a minute:</b> it did not. Connect to the WiFi "
+        "ogbridge-&hellip; again and open 192.168.4.1, the reason is at the top.</p>"
         "</body></html>");
 
     vTaskDelay(pdMS_TO_TICKS(600));
@@ -645,6 +761,8 @@ void start_webserver(void)
     }
 
     httpd_uri_t u_root  = { .uri = "/",      .method = HTTP_GET,  .handler = get_root   };
+    httpd_uri_t u_nets  = { .uri = "/networks", .method = HTTP_GET,  .handler = get_networks  };
+    httpd_uri_t u_scan  = { .uri = "/networks", .method = HTTP_POST, .handler = post_networks };
     httpd_uri_t u_save  = { .uri = "/save",  .method = HTTP_POST, .handler = post_save  };
     httpd_uri_t u_reset = { .uri = "/reset", .method = HTTP_POST, .handler = post_reset };
     httpd_uri_t u_logs  = { .uri = "/logs",  .method = HTTP_GET,  .handler = get_logs   };
@@ -667,6 +785,8 @@ void start_webserver(void)
     httpd_uri_t u_redirect = { .uri = "/redirect",            .method = HTTP_GET, .handler = redirect_root };
 
     httpd_register_uri_handler(server, &u_root);
+    httpd_register_uri_handler(server, &u_nets);
+    httpd_register_uri_handler(server, &u_scan);
     httpd_register_uri_handler(server, &u_save);
     httpd_register_uri_handler(server, &u_reset);
     httpd_register_uri_handler(server, &u_logs);
