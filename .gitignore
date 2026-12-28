@@ -17,3 +17,6 @@ Thumbs.db
 .DS_Store
 # Local backups of generated config
 sdkconfig.*.bak
+
+# Python cache
+__pycache__/
