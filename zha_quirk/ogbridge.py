@@ -12,7 +12,7 @@ from zhaquirks.builder import (
     QuirkBuilder,
     SensorDeviceClass,
 )
-from zigpy.zcl.clusters.general import AnalogInput, BinaryInput
+from zigpy.zcl.clusters.general import AnalogInput, Basic, BinaryInput
 
 
 class WifiSignal(AnalogInputSensor):
@@ -24,6 +24,27 @@ class WifiSignal(AnalogInputSensor):
         self._attr_fallback_name = "WiFi signal"
         self._attr_device_class = SensorDeviceClass.SIGNAL_STRENGTH
         self._attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
+
+
+class IpAddress(AnalogInputSensor):
+    """The whole address instead of its last number.  The bridge sends both, the text first."""
+
+    # Home Assistant expects a number as soon as one of these is set
+    _attr_state_class = None
+
+    def recompute_capabilities(self) -> None:
+        """Set the name after ZHA read what the bridge says."""
+        super().recompute_capabilities()
+        self._attr_fallback_name = "IP address"
+        self._attr_native_unit_of_measurement = None
+        self._attr_suggested_display_precision = None
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the text, unknown until the bridge sent it."""
+        basic = self._cluster.endpoint.device.endpoints[1].in_clusters[Basic.cluster_id]
+        text = basic.get(Basic.AttributeDefs.location_desc.name)
+        return str(text) if text else None
 
 
 (
@@ -57,6 +78,12 @@ class WifiSignal(AnalogInputSensor):
         endpoint_id=5,
         cluster_id=AnalogInput.cluster_id,
         new_device_class=SensorDeviceClass.DURATION,
+    )
+    .replaces_entity(
+        AnalogInputSensor,
+        IpAddress,
+        endpoint_id=6,
+        cluster_id=AnalogInput.cluster_id,
     )
     .add_to_registry()
 )

@@ -420,6 +420,13 @@ void wifi_init(void)
 wifi_app_mode_t wifi_get_app_mode(void)    { return s_app_mode;  }
 bool            wifi_sta_is_connected(void) { return s_connected; }
 
+uint32_t wifi_get_ip(void)
+{
+    esp_netif_ip_info_t info;
+    esp_netif_t        *sta = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    return s_connected && sta && esp_netif_get_ip_info(sta, &info) == ESP_OK ? info.ip.addr : 0;
+}
+
 int8_t wifi_get_rssi(void)
 {
     int rssi = 0;

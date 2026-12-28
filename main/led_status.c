@@ -9,6 +9,7 @@
  *  Yellow fast blink  (4 Hz)  – connecting to WiFi
  *  Green solid               – connected, tunnel active
  *  Purple 80 ms flash         – Zigbee / UDP frame forwarded
+ *  White fast blink           – "Identify" pressed in Home Assistant
  */
 
 #include "led_status.h"
@@ -30,6 +31,7 @@ static const char *TAG = "LED";
 static led_strip_handle_t  s_led   = NULL;
 static volatile led_state_t s_state = LED_STATE_SETUP;
 static volatile bool        s_flash = false;
+static volatile bool        s_identify = false;
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                             */
@@ -55,6 +57,14 @@ static void led_task(void *pv)
     bool toggle = false;
 
     while (1) {
+        /* Which box is it?  Goes before everything else */
+        if (s_identify) {
+            toggle ? set_rgb(FULL, FULL, FULL) : led_off();
+            toggle = !toggle;
+            vTaskDelay(pdMS_TO_TICKS(125));
+            continue;
+        }
+
         /* One-shot activity flash – purple */
         if (s_flash) {
             s_flash = false;
@@ -141,6 +151,11 @@ void led_status_init(void)
 void led_status_set(led_state_t state)
 {
     s_state = state;
+}
+
+void led_status_identify(bool on)
+{
+    s_identify = on;
 }
 
 void led_status_flash(void)

@@ -22,7 +22,7 @@
 extern "C" {
 #endif
 
-/** Add the clusters to endpoint 1 and the endpoints 2 to 5 to the device,
+/** Add the clusters to endpoint 1 and the endpoints 2 to 6 to the device,
  *  before it is registered. */
 void bridge_status_add_clusters(ezb_af_device_desc_t dev, ezb_af_ep_desc_t ep1);
 

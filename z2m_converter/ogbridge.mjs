@@ -84,16 +84,21 @@ const VALUES = [
         expose: e.numeric('uptime', ea.STATE_GET).withLabel('Laufzeit').withUnit('h')
             .withDescription('Zeit seit dem letzten Start')
             .withCategory('diagnostic').withHomeAssistant({icon: 'mdi:clock-outline'})},
+    {ep: 1, cluster: 'genBasic', attr: 'locationDesc', from: String,
+        expose: e.text('ip_address', ea.STATE_GET).withLabel('IP-Adresse')
+            .withDescription('Adresse im Heimnetz, dort öffnet sich die Seite der Bridge')
+            .withCategory('diagnostic').withHomeAssistant({icon: 'mdi:ip-network'})},
 ];
 
 // The bridge reports on its own: nothing to bind or to configure.
-const fromZigbee = ['genBinaryInput', 'genAnalogInput'].map((cluster) => ({
+const fromZigbee = ['genBinaryInput', 'genAnalogInput', 'genBasic'].map((cluster) => ({
     cluster,
     type: ['attributeReport', 'readResponse'],
     convert: (model, msg) => {
         const value = VALUES.find((v) => v.cluster === cluster && v.ep === msg.endpoint.ID);
-        if (!value || msg.data.presentValue === undefined) return;
-        return {[value.expose.property]: value.from(msg.data.presentValue)};
+        const raw = value && msg.data[value.attr ?? 'presentValue'];
+        if (raw === undefined) return;
+        return {[value.expose.property]: value.from(raw)};
     },
 }));
 
@@ -101,7 +106,7 @@ const toZigbee = [{
     key: VALUES.map((v) => v.expose.property),
     convertGet: async (entity, key, meta) => {
         const value = VALUES.find((v) => v.expose.property === key);
-        await meta.device.getEndpoint(value.ep).read(value.cluster, ['presentValue']);
+        await meta.device.getEndpoint(value.ep).read(value.cluster, [value.attr ?? 'presentValue']);
     },
 }];
 

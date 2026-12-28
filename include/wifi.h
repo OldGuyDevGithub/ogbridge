@@ -27,6 +27,9 @@ bool wifi_sta_is_connected(void);
 /** Signal of the access point in dBm, 0 when not connected. */
 int8_t wifi_get_rssi(void);
 
+/** Own address in the home network, first number in the lowest byte, 0 when not connected. */
+uint32_t wifi_get_ip(void);
+
 /** Searches for networks (about 3 s, blocks).  Not while a connection is being made. */
 bool wifi_scan_networks(void);
 

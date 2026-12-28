@@ -57,6 +57,7 @@ static const char *TAG = "ZIGBEE";
 #define MANUFACTURER_NAME  "\x09" "OldGuyDev"
 #define MODEL_IDENTIFIER   "\x0b" "ogbridge-01"
 
+static volatile bool      s_device_ready = false;   /* endpoints registered */
 static volatile bool      s_started = false;   /* lock exists, API usable */
 static esp_timer_handle_t s_retry_timer;
 
@@ -282,6 +283,12 @@ static void create_device(void)
         EZB_ZCL_ATTR_BASIC_MANUFACTURER_NAME_ID, MANUFACTURER_NAME);
     ezb_zcl_basic_cluster_desc_add_attr(basic,
         EZB_ZCL_ATTR_BASIC_MODEL_IDENTIFIER_ID, MODEL_IDENTIFIER);
+    /* The IP address as text, see bridge_status.c.  Not with the function for
+     * Basic attributes: that one makes it writable and does not allow reports. */
+    ESP_ERROR_CHECK(ezb_zcl_cluster_desc_add_manuf_attr(basic,
+        EZB_ZCL_ATTR_BASIC_LOCATION_DESCRIPTION_ID, EZB_ZCL_ATTR_TYPE_STRING,
+        EZB_ZCL_ATTR_ACCESS_READ | EZB_ZCL_ATTR_ACCESS_REPORTING,
+        EZB_ZCL_STD_MANUF_CODE, "\x07" "no WiFi"));
 
     ezb_zcl_identify_cluster_config_t identify_cfg = { .identify_time = 0 };
     ezb_zcl_cluster_desc_t identify =
@@ -341,12 +348,13 @@ static void zigbee_task(void *pv)
     ESP_LOGI(TAG, "Minimum join LQI: %u -> 0", ezb_nwk_get_min_join_lqi());
     ezb_nwk_set_min_join_lqi(0);
     create_device();
+    s_device_ready = true;
     ezb_set_tx_power(20);
 
     ESP_ERROR_CHECK(esp_zigbee_start(false));
     esp_zigbee_launch_mainloop();       /* does not return while running */
 
-    s_started = false;
+    s_started = s_device_ready = false;
     esp_zigbee_deinit();
     vTaskDelete(NULL);
 }
@@ -451,6 +459,7 @@ bool zigbee_get_status(zigbee_status_t *st)
 
     ezb_extaddr_t ext;
     st->joined     = ezb_bdb_dev_joined();
+    st->identifying = s_device_ready && ezb_zcl_is_identifying(MY_ENDPOINT);
     st->short_addr = ezb_nwk_get_short_address();
     st->pan_id     = ezb_nwk_get_panid();
     st->channel    = ezb_nwk_get_current_channel();

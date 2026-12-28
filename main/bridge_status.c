@@ -5,6 +5,7 @@
  */
 
 #include "bridge_status.h"
+#include "led_status.h"
 #include "udp_comm.h"
 #include "wifi.h"
 #include "zb_vlink.h"
@@ -18,6 +19,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <inttypes.h>
+#include <stdio.h>
 
 static const char *TAG = "STATUS";
 
@@ -33,13 +35,14 @@ enum {
     VAL_LOST,               /* tunnel frames given up                  */
     VAL_DELAY_MS,           /* mean time until the peer confirmed      */
     VAL_UPTIME_H,
+    VAL_IP,                 /* last number, tells the boxes apart      */
     VAL_COUNT
 };
 #define VAL_BIT(v)          (1u << (v))
 #define VALS_ALL            (VAL_BIT(VAL_COUNT) - 1)
 #define VALS_STATE          (VAL_BIT(VAL_TUNNEL) | VAL_BIT(VAL_PROBLEM))
 
-#define LAST_EP             5
+#define LAST_EP             6
 
 /* BACnet engineering units.  There is none for dBm: Zigbee2MQTT shows 200 as
  * dBm, but ZHA as dBmV, so the unit is part of the name. */
@@ -62,6 +65,7 @@ static const point_t s_points[VAL_COUNT] = {
     [VAL_LOST]     = { 3, UNIT_NONE,  1,    "\x0c" "Lost packets"    },
     [VAL_DELAY_MS] = { 2, UNIT_MS,    1,    "\x0c" "Tunnel delay"    },
     [VAL_UPTIME_H] = { 5, UNIT_HOURS, 0.1f, "\x06" "Uptime"          },
+    [VAL_IP]       = { 6, UNIT_NONE,  1,    "\x14" "IP address ends with" },
 };
 
 /* Present Value is attribute 0x0055 in both clusters */
@@ -82,6 +86,7 @@ typedef union {
 } value_t;
 
 static value_t           s_values[VAL_COUNT];   /* written by the status task only */
+static volatile uint32_t s_ip;              /* whole address, 0: no WiFi        */
 static volatile bool     s_state_failed;    /* a state report got no answer     */
 
 /* ------------------------------------------------------------------ */
@@ -239,26 +244,51 @@ static void report_done(ezb_af_user_cnf_t *cnf, void *ctx)
     if (VAL_BIT(v) & VALS_STATE) s_state_failed = true;
 }
 
+static ezb_err_t report_attr(uint8_t ep, uint16_t cluster, uint16_t attr, const void *value, void *ctx)
+{
+    ezb_zcl_status_t st = ezb_zcl_set_attr_value(ep, cluster, EZB_ZCL_CLUSTER_SERVER, attr,
+                                                 EZB_ZCL_STD_MANUF_CODE, value, false);
+    if (st != EZB_ZCL_STATUS_SUCCESS) {
+        ESP_LOGW(TAG, "Value 0x%04x/0x%04x not taken over (0x%02x)", cluster, attr, (unsigned)st);
+    }
+    ezb_zcl_report_attr_cmd_t cmd = {
+        .cmd_ctrl = {
+            .dst_addr   = { .addr_mode = EZB_ADDR_MODE_SHORT, .u.short_addr = 0x0000 },
+            .dst_ep     = COORDINATOR_EP,
+            .src_ep     = ep,
+            .cluster_id = cluster,
+            .manuf_code = EZB_ZCL_STD_MANUF_CODE,
+            .fc         = { .direction = EZB_ZCL_CMD_DIRECTION_TO_CLI, .dis_default_rsp = 1 },
+            .cnf_ctx    = { .cb = report_done, .user_ctx = ctx },
+        },
+        .payload.attr_id = attr,
+    };
+    return ezb_zcl_report_attr_cmd_req(&cmd);
+}
+
+/* Entities that appear by themselves can only show numbers.  So the whole
+ * address goes out as text as well, for the ZHA description and the converter
+ * for Zigbee2MQTT, in the attribute for the location (up to 16 characters). */
+static void report_ip_text(void *ctx)
+{
+    uint32_t ip = s_ip;
+    char     text[17];                      /* ZCL string: length first */
+    int      n = ip ? snprintf(text + 1, sizeof(text) - 1, "%u.%u.%u.%u", (unsigned)(ip & 0xff),
+                               (unsigned)(ip >> 8 & 0xff), (unsigned)(ip >> 16 & 0xff), (unsigned)(ip >> 24))
+                    : snprintf(text + 1, sizeof(text) - 1, "no WiFi");
+    text[0] = (char)n;
+    ezb_err_t err = report_attr(1, EZB_ZCL_CLUSTER_ID_BASIC, EZB_ZCL_ATTR_BASIC_LOCATION_DESCRIPTION_ID,
+                                text, ctx);
+    if (err != EZB_ERR_NONE) ESP_LOGW(TAG, "Report of the IP address not sent (%d)", (int)err);
+}
+
 /* Runs in the Zigbee task */
 static void send_report(void *ctx)
 {
     uint32_t       v = (uint32_t)(uintptr_t)ctx;
     const point_t *p = &s_points[v];
-    ezb_zcl_set_attr_value(p->ep, cluster_id(p), EZB_ZCL_CLUSTER_SERVER, ATTR_PRESENT_VALUE,
-                           EZB_ZCL_STD_MANUF_CODE, &s_values[v], false);
-    ezb_zcl_report_attr_cmd_t cmd = {
-        .cmd_ctrl = {
-            .dst_addr   = { .addr_mode = EZB_ADDR_MODE_SHORT, .u.short_addr = 0x0000 },
-            .dst_ep     = COORDINATOR_EP,
-            .src_ep     = p->ep,
-            .cluster_id = cluster_id(p),
-            .manuf_code = EZB_ZCL_STD_MANUF_CODE,
-            .fc         = { .direction = EZB_ZCL_CMD_DIRECTION_TO_CLI, .dis_default_rsp = 1 },
-            .cnf_ctx    = { .cb = report_done, .user_ctx = ctx },
-        },
-        .payload.attr_id = ATTR_PRESENT_VALUE,
-    };
-    ezb_err_t err = ezb_zcl_report_attr_cmd_req(&cmd);
+    if (v == VAL_IP) report_ip_text(ctx);   /* first: ZHA reads it when the number arrives */
+    ezb_err_t err = report_attr(p->ep, cluster_id(p), ATTR_PRESENT_VALUE, &s_values[v], ctx);
     if (err != EZB_ERR_NONE) {
         ESP_LOGW(TAG, "Report of \"%s\" not sent (%d)", p->name + 1, (int)err);
         if (VAL_BIT(v) & VALS_STATE) s_state_failed = true;
@@ -277,6 +307,8 @@ static void update_values(void)
     s_values[VAL_LOST].f     = u.lost;
     s_values[VAL_DELAY_MS].f = u.mean_ms;
     s_values[VAL_UPTIME_H].f = (uint32_t)(esp_timer_get_time() / 360000000) / 10.0f;
+    s_ip                     = wifi_get_ip();
+    s_values[VAL_IP].f       = s_ip >> 24;
 }
 
 static void status_task(void *pv)
@@ -284,6 +316,7 @@ static void status_task(void *pv)
     uint32_t pending = 0;
     int64_t  all_due = 0, retry_due = 0;
     bool     tunnel = false, problem = false;
+    uint32_t ip = 0;
 
     while (1) {
         vTaskDelay(pdMS_TO_TICKS(TICK_MS));
@@ -292,9 +325,11 @@ static void status_task(void *pv)
 
         int64_t         now = esp_timer_get_time();
         zigbee_status_t zb;
+        bool            joined = zigbee_get_status(&zb) && zb.joined;
+        led_status_identify(joined && zb.identifying);
         /* After a restart the tunnel needs a few seconds: no false alarm */
         if (!s_values[VAL_TUNNEL].b && now < START_GRACE_US) continue;
-        if (!zigbee_get_status(&zb) || !zb.joined) {
+        if (!joined) {
             all_due = now + INTERVIEW_US;
             continue;
         }
@@ -305,6 +340,10 @@ static void status_task(void *pv)
             pending |= VALS_STATE;
             ESP_LOGI(TAG, "Tunnel %s%s", tunnel ? "active" : "inactive",
                      tunnel && problem ? ", but frames get lost" : "");
+        }
+        if (s_ip != ip) {
+            ip       = s_ip;
+            pending |= VAL_BIT(VAL_IP);
         }
         if (now >= all_due) {
             all_due  = now + REPORT_PERIOD_US;

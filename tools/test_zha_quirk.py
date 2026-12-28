@@ -19,10 +19,11 @@ from zigpy.zdo import types as zdo_t
 ROOT = Path(__file__).resolve().parent.parent
 # endpoint, cluster, description, unit, value, as in main/bridge_status.c
 VALUES = [(1, BinaryInput, 'Tunnel', None, 0), (2, BinaryInput, 'Tunnel problem', None, 1), (4, AnalogInput, 'Missed messages', 95, 3.0), (1, AnalogInput, 'WiFi signal dBm', 95, -78.0),
-          (3, AnalogInput, 'Lost packets', 95, 0.0), (2, AnalogInput, 'Tunnel delay', 159, 52.0), (5, AnalogInput, 'Uptime', 71, 1.5)]
+          (3, AnalogInput, 'Lost packets', 95, 0.0), (2, AnalogInput, 'Tunnel delay', 159, 52.0), (5, AnalogInput, 'Uptime', 71, 1.5),
+          (6, AnalogInput, 'IP address ends with', 95, 108.0)]
 # name: class, unit, value
 WANT = {'Tunnel': ('connectivity', None, False), 'Tunnel problem': ('problem', None, True), 'Missed messages': (None, None, 3.0), 'WiFi signal': ('signal_strength', 'dBm', -78.0),
-        'Lost packets': (None, None, 0.0), 'Tunnel delay': ('duration', 'ms', 52.0), 'Uptime': ('duration', 'h', 1.5)}
+        'Lost packets': (None, None, 0.0), 'Tunnel delay': ('duration', 'ms', 52.0), 'Uptime': ('duration', 'h', 1.5), 'IP address': (None, None, '192.168.1.108')}
 
 
 def bridge(app):
@@ -30,10 +31,11 @@ def bridge(app):
     dev.node_desc = zdo_t.NodeDescriptor(logical_type=zdo_t.LogicalType.Router, complex_descriptor_available=0, user_descriptor_available=0, reserved=0, aps_flags=0, frequency_band=8,
                                          mac_capability_flags=142, manufacturer_code=0x131B, maximum_buffer_size=108, maximum_incoming_transfer_size=1000, server_mask=0,
                                          maximum_outgoing_transfer_size=1000, descriptor_capability_field=0)
-    for n in range(1, 6):
+    for n in range(1, 7):
         ep = dev.add_endpoint(n); ep.profile_id = 260; ep.device_type = 8 if n == 1 else 12; ep.status = 1
     for c in (Basic, Identify): dev.endpoints[1].add_input_cluster(c.cluster_id)
     dev.manufacturer, dev.model = 'OldGuyDev', 'ogbridge-01'
+    dev.endpoints[1].basic.update_attribute(Basic.AttributeDefs.location_desc.id, '192.168.1.108')
     for ep, c, name, unit, value in VALUES:
         cl = dev.endpoints[ep].add_input_cluster(c.cluster_id); cl.update_attribute(c.AttributeDefs.description.id, name); cl.update_attribute(c.AttributeDefs.present_value.id, value)
         if unit: cl.update_attribute(c.AttributeDefs.engineering_units.id, unit); cl.update_attribute(c.AttributeDefs.resolution.id, 1.0)
@@ -52,6 +54,7 @@ async def build(quirk):
     for (platform, uid), e in zha.platform_entities.items():
         if platform.value not in ('sensor', 'binary_sensor') or not any(c in uid for c in ('-12', '-15')): continue
         s = e.state; c = s.device_class
+        if isinstance(s.native_value if platform.value == 'sensor' else None, str): assert (s.state_class, s.suggested_display_precision) == (None, None), 'Home Assistant would expect a number'
         out[uid] = (s.fallback_name, getattr(c, 'value', c), getattr(s, 'unit', None), s.is_on if platform.value == 'binary_sensor' else s.native_value)
     await zha.on_remove()
     return out

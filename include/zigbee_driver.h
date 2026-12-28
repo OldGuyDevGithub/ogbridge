@@ -18,6 +18,7 @@ typedef struct {
     uint8_t  ext_addr[8];   /**< little-endian, as on air */
     uint16_t pan_id;
     uint8_t  channel;
+    bool     identifying;   /* "Identify" was pressed and still runs */
 } zigbee_status_t;
 
 /** Initialise the Zigbee router and start the stack task. */

@@ -44,8 +44,11 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 | Colour | Pattern | Meaning |
 |--------|---------|---------|
 | White | 300 ms flash on boot | LED self-test |
+| White | Fast blink (4 Hz) for some seconds | **Identify** pressed in Home Assistant or Zigbee2MQTT: this is the box |
 | Blue | Slow blink (1 Hz) | AP setup mode – waiting for WiFi config |
-| Yellow | Fast blink (4 Hz) | Connecting to WiFi / scanning for Zigbee |
+| Yellow | Fast blink (4 Hz) | Connecting to WiFi |
+| Red | Slow blink (1 Hz) | In the WiFi, but not in a Zigbee network |
+| Cyan | Fast blink (4 Hz) | Searching for a Zigbee network |
 | Green | Solid | WiFi connected, Zigbee joined |
 | Purple | 80 ms flash | Zigbee / UDP frame forwarded |
 
@@ -125,8 +128,11 @@ Each bridge reports its own state. Zigbee2MQTT and ZHA create these entities by 
 | Lost packets | tunnel frames given up after 10 s |
 | Tunnel delay | mean time until the other bridge confirms a frame, in ms |
 | Uptime | hours since the last start |
+| IP address ends with | last number of the bridge's address in your WiFi, for example 108 for 192.168.1.108. 0 without WiFi. Only numbers can appear by themselves; the whole address needs one of the two files below |
 
 Tunnel and Tunnel problem are reported at once, all values every 5 minutes; the first ones arrive about a minute after joining. The counters start at 0 after a restart.
+
+**Which box is which?** Press **Identify** on the page of the bridge, its LED blinks white for some seconds. Or compare the IP address with the one in your router.
 
 **After an update from an older firmware** click **Interview** in Zigbee2MQTT, or **Reconfigure** in ZHA, once per bridge. The bridges do not have to join again.
 
@@ -134,7 +140,7 @@ Tunnel and Tunnel problem are reported at once, all values every 5 minutes; the 
 
 ### Optional: device picture and German names in Zigbee2MQTT
 
-Without help Zigbee2MQTT shows a generic picture and calls the properties `binary_input_1`, `analog_input_1` and so on. The included converter adds the OG Bridge picture, German names and the properties `tunnel` (`aktiv` / `inaktiv`), `tunnel_problem`, `missed_messages`, `wifi_signal`, `lost_packets`, `tunnel_delay` and `uptime`:
+Without help Zigbee2MQTT shows a generic picture and calls the properties `binary_input_1`, `analog_input_1` and so on. The included converter adds the OG Bridge picture, German names and the properties `tunnel` (`aktiv` / `inaktiv`), `tunnel_problem`, `missed_messages`, `wifi_signal`, `lost_packets`, `tunnel_delay`, `uptime` and `ip_address`:
 
 In Zigbee2MQTT (not in Home Assistant) open **Settings → Dev console → External converters**; in a narrow window only symbols are shown, the dev console is the bug. Create a converter named `ogbridge.mjs` and paste the content of [`z2m_converter/ogbridge.mjs`](z2m_converter/ogbridge.mjs). Or copy the file to the folder `external_converters` next to the `configuration.yaml` of Zigbee2MQTT and restart it. If external converters are turned off, set `enable_external_js: true` under `advanced`.
 
@@ -142,7 +148,7 @@ It is needed once and applies to every bridge, also to those that join later. Na
 
 ### Optional: fitting icons in ZHA
 
-Without help ZHA shows most values with an eye, the icon for "unknown", and a tick for Tunnel problem = on. The included description tells ZHA what the values are: Tunnel becomes connected / disconnected, Tunnel problem becomes OK / problem, the WiFi signal gets its unit and icon, the times get a clock. Missed messages and Lost packets keep the eye. The bridges do not have to join again, the entities stay the same.
+Without help ZHA shows most values with an eye, the icon for "unknown", and a tick for Tunnel problem = on. The included description tells ZHA what the values are: Tunnel becomes connected / disconnected, Tunnel problem becomes OK / problem, the WiFi signal gets its unit and icon, the times get a clock, and the IP address is shown as a whole. Missed messages, Lost packets and IP address keep the eye. The bridges do not have to join again, the entities stay the same.
 
 1. In the configuration folder of Home Assistant, next to `configuration.yaml`, create the folder `custom_zha_quirks` and copy [`zha_quirk/ogbridge.py`](zha_quirk/ogbridge.py) into it.
 2. Add to `configuration.yaml`:

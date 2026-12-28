@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <stdbool.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -19,6 +21,9 @@ void led_status_init(void);
 
 /** Switch to a new steady state pattern. Thread-safe. */
 void led_status_set(led_state_t state);
+
+/** Blink white while "Identify" runs, whatever the state is. Thread-safe. */
+void led_status_identify(bool on);
 
 /** Trigger a one-shot purple flash (Zigbee/UDP activity). Thread-safe. */
 void led_status_flash(void);
