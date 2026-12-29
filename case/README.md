@@ -12,9 +12,7 @@ Outside: 74.6 × 62.6 × 23.7 mm.
 - `RESET` and `JOIN` press the RST and BOOT buttons of the main C6 through two spring tongues in the lid, shaped like a lollipop. The plastic itself pushes them back.
 - The logo and the button names are engraved 0.6 mm deep. The company logo is raised on the floor, below the perfboard.
 
-> **Test-printed on 2026-12-25, fits one assembled unit.** The lettering on the lid was changed afterwards (larger, new name), that lid has not been printed yet. Positions were measured in photos of these boards (about ±0.4 mm), so check the measurements below if yours are soldered differently.
->
-> **Two C6: not printed or tried with real boards yet** (2026-12-26). In the model nothing touches. For the last pin of the second C6, one corner support of the base got a cut-out after the test print.
+Both versions are printed and in use, with C6 and H2 since 2026-12-25, with two C6 since 2026-12-28. Positions were measured in photos of these boards (about ±0.4 mm), so check the measurements below if yours are soldered differently.
 
 ## Check your board
 
