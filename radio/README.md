@@ -8,7 +8,7 @@ Each OG Bridge consists of two boards:
 
 | | ESP32-H2 | second ESP32-C6 |
 |---|---|---|
-| Tested | in daily use since 2026-12-24 | builds, not yet tested on a board (2026-12-26) |
+| Tested | in daily use since 2026-12-24 | two bridges tested with ZHA, 2026-12-28 |
 | Current while listening / sending at 20 dBm | 25 / 140 mA | 74 / 305 mA |
 | Sensitivity | -102.5 dBm | -104 dBm |
 | Good to know | cannot be mixed up with the main C6 | only one type of board to buy |
