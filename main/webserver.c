@@ -54,6 +54,25 @@ static const char *TAG = "WEBSERVER";
 #define LOG_CHUNK_MAX 4096   /* max bytes returned per /logs request */
 
 /* ------------------------------------------------------------------ */
+/*  GET /favicon.svg  -  the logo in the browser tab                    */
+/* ------------------------------------------------------------------ */
+static esp_err_t get_favicon(httpd_req_t *req)
+{
+    static const char svg[] =
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='-4 -51 184 184' fill='none' "
+        "stroke-linecap='round'><rect x='-4' y='-51' width='184' height='184' rx='36' "
+        "fill='#14233b'/><g stroke='#fff' stroke-width='5'><path d='M41 56C61-8 115-8 135 56M41 "
+        "56H135'/><path stroke-width='3' d='M72 17V56M88 9V56M104 17V56'/></g><g "
+        "stroke='#ff7a2f' stroke-width='5'><path d='M27 42a19 19 0 0 0 0 28M16 31a35 35 0 0 0 0 "
+        "50M149 42a19 19 0 0 1 0 28M160 31a35 35 0 0 1 0 50'/><circle cx='41' cy='56' r='8' "
+        "fill='#14233b' stroke-width='4'/><circle cx='135' cy='56' r='8' fill='#14233b' "
+        "stroke-width='4'/></g></svg>";
+    httpd_resp_set_type(req, "image/svg+xml");
+    httpd_resp_set_hdr(req, "Cache-Control", "max-age=86400");
+    return httpd_resp_send(req, svg, sizeof(svg) - 1);
+}
+
+/* ------------------------------------------------------------------ */
 /*  GET /  – two-tab UI (Setup + Logging)                              */
 /* ------------------------------------------------------------------ */
 static esp_err_t get_root(httpd_req_t *req)
@@ -92,6 +111,7 @@ static esp_err_t get_root(httpd_req_t *req)
         "<meta charset='UTF-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>OG Bridge</title>"
+        "<link rel='icon' type='image/svg+xml' href='/favicon.svg'>"
         "<style>"
         "body{font-family:sans-serif;max-width:460px;margin:24px auto;padding:0 12px;"
              "background:#111827;color:#e5e7eb;}"
@@ -761,6 +781,7 @@ void start_webserver(void)
     }
 
     httpd_uri_t u_root  = { .uri = "/",      .method = HTTP_GET,  .handler = get_root   };
+    httpd_uri_t u_icon  = { .uri = "/favicon.svg", .method = HTTP_GET, .handler = get_favicon };
     httpd_uri_t u_nets  = { .uri = "/networks", .method = HTTP_GET,  .handler = get_networks  };
     httpd_uri_t u_scan  = { .uri = "/networks", .method = HTTP_POST, .handler = post_networks };
     httpd_uri_t u_save  = { .uri = "/save",  .method = HTTP_POST, .handler = post_save  };
@@ -785,6 +806,7 @@ void start_webserver(void)
     httpd_uri_t u_redirect = { .uri = "/redirect",            .method = HTTP_GET, .handler = redirect_root };
 
     httpd_register_uri_handler(server, &u_root);
+    httpd_register_uri_handler(server, &u_icon);
     httpd_register_uri_handler(server, &u_nets);
     httpd_register_uri_handler(server, &u_scan);
     httpd_register_uri_handler(server, &u_save);
