@@ -5,6 +5,8 @@
 Extend a Zigbee network over WiFi using two bridges, each made of two small boards: an ESP32-C6 and an ESP32-H2, or two ESP32-C6.  
 Each bridge joins your existing Zigbee network as a router. The two bridges act as **direct radio neighbours over UDP** (a "virtual link"), which stretches the Zigbee mesh across any WiFi-connected locations. Routing and security stay with the Zigbee stack. See [VIRTUAL_LINK.md](VIRTUAL_LINK.md).
 
+**Website with step-by-step instructions, wiring pictures and installer:** https://ogbridge.oldguydevelopment.com (German and English)
+
 ```
 Zigbee device ──► radio+C6 (OG Bridge B) ══UDP/WiFi══ C6+radio (OG Bridge A) ──► Zigbee2MQTT coordinator
 ```
@@ -63,7 +65,7 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 
 Requires [ESP-IDF v5.4+](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/) (tested with 5.4; esp-zigbee-lib 2.1.1 targets 5.5.x).
 
-**Without a build environment:** the website installs both boards from the browser (folder `ogbridge-website`, page `firmware.html`). `tools/release.py` puts a new version there, the number is in `version.txt`.
+**Without a build environment:** the [website](https://ogbridge.oldguydevelopment.com/en/firmware.html) installs both boards from the browser. `tools/release.py` puts a new version there, the number is in `version.txt`.
 
 First flash the radio firmware to the radio board, see [radio/](radio/README.md). Then connect the USB cable to the main C6:
 
