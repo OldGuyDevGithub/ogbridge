@@ -12,3 +12,12 @@ CONFIG_OPENTHREAD_UART_TX_PIN=5
 
 # Extra commands that the Zigbee stack on the main C6 needs
 CONFIG_OPENTHREAD_NCP_VENDOR_HOOK=y
+
+# Restart instead of staying dead when a task keeps the processor to itself
+CONFIG_ESP_TASK_WDT_PANIC=y
+
+# Updates through the main C6: firmware that does not work is taken back.  The
+# UART goes on receiving while the flash is written, a lost request would
+# restart the main C6.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+CONFIG_UART_ISR_IN_IRAM=y

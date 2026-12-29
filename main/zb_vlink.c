@@ -21,6 +21,7 @@
 
 #include "zb_vlink.h"
 #include "mac_frame.h"
+#include "zigbee_driver.h"
 #include "esp_zigbee.h"
 #include "ezbee/platform/radio.h"
 #include "ezbee/tasklet.h"
@@ -207,7 +208,10 @@ void zb_vlink_rx(const uint8_t *psdu, uint8_t len)
     memcpy(buf, psdu, len);
     buf[len] = buf[len + 1] = 0;                 /* FCS placeholder */
 
-    esp_zigbee_lock_acquire(portMAX_DELAY);
+    if (!zigbee_lock()) {
+        s_stats.rx_dropped++;
+        return;
+    }
 
     /* Same filtering the radio hardware would have applied. */
     bool accept = ezb_bdb_dev_joined();
@@ -312,7 +316,7 @@ void zb_vlink_keep_neighbour(void)
 
     ezb_nwk_neighbor_info_t nb;
     bool lost = false;
-    esp_zigbee_lock_acquire(portMAX_DELAY);
+    if (!zigbee_lock()) return;
     if (ezb_bdb_dev_joined() && find_neighbour(peer, &nb)) {
         lost = nb.outgoing_cost == 0;
         if (lost || nb.age > 1) ezb_nwk_set_neighbor_info(peer, 0, 1, 1);
@@ -328,7 +332,7 @@ void zb_vlink_get_nwk_state(zb_vlink_nwk_state_t *out)
 
     uint16_t peer;
     bool     known = zb_vlink_get_peer(&peer);
-    esp_zigbee_lock_acquire(portMAX_DELAY);
+    if (!zigbee_lock()) return;
     ezb_nwk_neighbor_info_t nb;
     if (known && find_neighbour(peer, &nb)) {
         out->peer_is_neighbour = true;

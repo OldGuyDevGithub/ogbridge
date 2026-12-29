@@ -27,6 +27,7 @@
 #include "esp_zigbee.h"
 #include "ezbee/zha.h"
 #include "led_status.h"
+#include "radio_board.h"
 #include "nvs_flash.h"
 #include "esp_timer.h"
 #include "esp_log.h"
@@ -334,6 +335,7 @@ static void zigbee_task(void *pv)
             },
         },
     };
+    radio_board_prepare(&cfg.platform_config.radio_config.radio_uart_config);
     ESP_ERROR_CHECK(esp_zigbee_init(&cfg));
     s_started = true;
 
@@ -381,6 +383,16 @@ void zigbee_init(void)
     /* A request to the external radio takes 4.5 KB; 6144 left only 844 bytes. */
     xTaskCreate(zigbee_task, "zigbee", 10240, NULL, 5, NULL);
     ESP_LOGI(TAG, "Zigbee router task started");
+}
+
+bool zigbee_is_running(void)
+{
+    return s_started;
+}
+
+bool zigbee_lock(void)
+{
+    return s_started && esp_zigbee_lock_acquire(portMAX_DELAY);
 }
 
 void zigbee_join_network(void)

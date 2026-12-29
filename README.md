@@ -40,6 +40,7 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 - **Automatic reconnect** – resumes the stored Zigbee network on every reboot; retries WiFi up to 10 times before falling back to AP mode, and tries again every 5 minutes.
 - **Update over WiFi** – with automatic return to the previous version if the new one does not work.
 - **Status** – the web UI shows the Zigbee address, link state and frame counters (`GET /status`). `GET /link` shows the tunnel in detail, `GET /ping` asks the coordinator for an answer through the mesh.
+- **Log for bug reports** – the web UI shows the log live. It survives a crash and restarts, and **Save as file** collects state and log without passwords and WiFi names.
 - **State in Zigbee2MQTT and ZHA** – tunnel active or not, lost messages, WiFi signal and more, right after joining, see [Zigbee2MQTT and ZHA](#zigbee2mqtt-and-zha).
 - **LED status indicators** via onboard WS2812B:
 
@@ -50,6 +51,7 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 | Blue | Slow blink (1 Hz) | AP setup mode – waiting for WiFi config |
 | Yellow | Fast blink (4 Hz) | Connecting to WiFi |
 | Red | Slow blink (1 Hz) | In the WiFi, but not in a Zigbee network |
+| Red | Fast blink (4 Hz) | The radio board does not answer. The page of the bridge tells what to check |
 | Cyan | Fast blink (4 Hz) | Searching for a Zigbee network |
 | Green | Solid | WiFi connected, Zigbee joined |
 | Purple | 80 ms flash | Zigbee / UDP frame forwarded |
@@ -68,9 +70,11 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 
 Requires [ESP-IDF v5.4+](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/) (tested with 5.4; esp-zigbee-lib 2.1.1 targets 5.5.x).
 
-**Without a build environment:** the [website](https://ogbridge.oldguydevelopment.com/en/firmware.html) installs both boards from the browser. `tools/release.py` puts a new version there, the number is in `version.txt`.
+**Without a build environment:** the [website](https://ogbridge.oldguydevelopment.com/en/firmware.html) installs both boards from the browser. It always offers the [latest release](https://github.com/OldGuyDevGithub/ogbridge/releases/latest).
 
-First flash the radio firmware to the radio board, see [radio/](radio/README.md). Then connect the USB cable to the main C6:
+**New version:** put the number in `version.txt`, commit, push the tag `v<number>`. GitHub builds all boards and creates a pre-release. Test it, then mark it as the latest release, and the website takes it over within three hours.
+
+First build the radio firmware and flash it to the radio board, see [radio/](radio/README.md). The main firmware contains it, for later updates over WiFi. Then connect the USB cable to the main C6:
 
 > Upgrading from v1 firmware: the partition table changed (`zb_nvs` replaces `zb_storage`), so flash the complete image and join the Zigbee network again.
 
@@ -97,7 +101,8 @@ curl -H "X-OGBridge: ota" --data-binary @build/ogbridge.bin http://<board-ip>/ot
 - Settings and the Zigbee network are kept. The tunnel is down for about 15 seconds.
 - The new firmware is on probation for a minute: it must reach WiFi and the radio board. If it crashes or fails for 5 minutes, the previous version returns. `GET /ota` shows the version and `on probation` or `confirmed`.
 - Firmware from before 2026-12-25 has a different partition table. Update it once over USB with `idf.py flash`; settings and the Zigbee network are kept.
-- The radio board can only be updated over USB.
+- The radio board is updated too: after the restart the main C6 sends it the firmware that is part of the file, in about 10 seconds. The radio board keeps its old firmware until the new one has worked for a minute. Tab **Firmware** shows what it runs.
+- A radio board with firmware older than 0.10.4 needs the USB cable once. Until then it works on as before.
 - There is no password. Anyone in your network can open the web UI and update the board.
 
 ---
@@ -181,6 +186,8 @@ ogbridge/
 │   ├── udp_comm.c      – UDP transport with confirmed delivery + HELLO to the peer ESP
 │   ├── bridge_status.c – state of the bridge as Zigbee entities
 │   ├── ota.c           – update over WiFi, return to the previous version
+│   ├── radio_board.c   – waits for the radio board and updates it
+│   ├── radio_line.c    – what both boards say to each other for that (test: tools/test_radio_line.c)
 │   ├── rcp_src_match.c – waiting-data table of the external radio
 │   ├── rcp_rx_channel.c – channel of received frames, dropped by ESP-IDF for the external radio
 │   ├── radio_diag.c    – reception statistics and trace (`GET /radio`)
@@ -191,7 +198,8 @@ ogbridge/
 ├── radio/              – Zigbee radio firmware for the second chip (ESP32-H2 or ESP32-C6)
 ├── case/               – 3D-printed case
 ├── docs/               – wiring pictures and the script that draws them
-├── tools/release.py    – puts a build on the website
+├── tools/release.py    – collects the files of a release, runs on GitHub for every version tag
+├── tools/case_files.py – puts the case files on the website
 ├── version.txt         – version of both firmwares
 ├── z2m_converter/      – picture and German names for Zigbee2MQTT (optional)
 ├── zha_quirk/          – icons and units for ZHA (optional, test: tools/test_zha_quirk.py)

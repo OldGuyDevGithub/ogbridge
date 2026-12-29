@@ -25,6 +25,9 @@ void led_status_set(led_state_t state);
 /** Blink white while "Identify" runs, whatever the state is. Thread-safe. */
 void led_status_identify(bool on);
 
+/** Blink red fast while the radio board does not answer. Thread-safe. */
+void led_status_no_radio(bool on);
+
 /** Trigger a one-shot purple flash (Zigbee/UDP activity). Thread-safe. */
 void led_status_flash(void);
 

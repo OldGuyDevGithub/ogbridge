@@ -10,6 +10,7 @@
  *  Green solid               – connected, tunnel active
  *  Purple 80 ms flash         – Zigbee / UDP frame forwarded
  *  White fast blink           – "Identify" pressed in Home Assistant
+ *  Red fast blink (4 Hz)      – the radio board does not answer
  */
 
 #include "led_status.h"
@@ -32,6 +33,7 @@ static led_strip_handle_t  s_led   = NULL;
 static volatile led_state_t s_state = LED_STATE_SETUP;
 static volatile bool        s_flash = false;
 static volatile bool        s_identify = false;
+static volatile bool        s_no_radio = false;
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                             */
@@ -60,6 +62,14 @@ static void led_task(void *pv)
         /* Which box is it?  Goes before everything else */
         if (s_identify) {
             toggle ? set_rgb(FULL, FULL, FULL) : led_off();
+            toggle = !toggle;
+            vTaskDelay(pdMS_TO_TICKS(125));
+            continue;
+        }
+
+        /* Not a state: the WiFi sets those, and may come and go meanwhile */
+        if (s_no_radio) {
+            toggle ? set_rgb(DIM, 0, 0) : led_off();
             toggle = !toggle;
             vTaskDelay(pdMS_TO_TICKS(125));
             continue;
@@ -156,6 +166,11 @@ void led_status_set(led_state_t state)
 void led_status_identify(bool on)
 {
     s_identify = on;
+}
+
+void led_status_no_radio(bool on)
+{
+    s_no_radio = on;
 }
 
 void led_status_flash(void)

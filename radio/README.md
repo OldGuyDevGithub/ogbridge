@@ -75,14 +75,18 @@ All pictures are drawn by [docs/wiring.py](../docs/wiring.py).
 
 ## Build and flash
 
-Needs the same ESP-IDF as the main project (5.4). With the USB cable at the
-radio board:
+Needs the same ESP-IDF as the main project (5.4). In the main folder, with the
+USB cable at the radio board:
 
 ```bash
-cd radio
-idf.py set-target esp32h2     # or esp32c6; deletes the old build
-idf.py -p <port> flash
+idf.py -C radio -B radio/build/esp32h2 -D SDKCONFIG=radio/build/esp32h2/sdkconfig -D IDF_TARGET=esp32h2 -p <port> build flash
 ```
+
+For a second C6 write `esp32c6` instead of `esp32h2` everywhere.
+
+The main firmware takes the finished files from these two folders and contains
+them. So build the radio first. If one is missing, the build says so, and radio
+boards of that kind are not updated over WiFi.
 
 The radio board stores nothing about the Zigbee network, so any radio board
 fits any main C6. The Zigbee address and the network key stay in the main C6.
@@ -91,5 +95,32 @@ belong together.
 
 Two C6 mixed up while flashing? Nothing breaks, flash them again.
 
-A log line of the main C6 shows that it found its radio:
-`co-processor reset: RESET_POWER_ON`.
+## Updates
+
+The cable is needed only once. After that, one upload in the web UI of the bridge
+updates both boards: the main C6 asks the radio board at every start which build
+it runs. If that is not the one in its own firmware, it sends that one over the
+same two wires, in about 10 seconds.
+
+- The radio board writes it to its second partition, checks it and starts it. The
+  old one stays until the new one has worked for a minute. If it crashes before,
+  or is not asked for its version, the old one comes back.
+- After two failed tries with the same firmware the main C6 leaves it alone, and
+  the page of the bridge says so.
+- Radio firmware older than 0.10.4 does not know this. It works on as before.
+
+## Does it answer?
+
+The main C6 writes the answer of its radio board to the log at every start, for
+example:
+
+`Radio board: esp32c6 0.10.4 1a2b3c4d, up 14 s, last start: power on`
+
+That is the chip, the version, the build and why the radio board started last, for
+example `supply voltage too low` or a crash with the place in the code. Radio
+firmware older than 0.10.4 tells less.
+
+Without an answer the LED blinks red fast, there is no Zigbee, and the page of
+the bridge tells what to check. It goes on by itself as soon as the radio board
+answers. In a Zigbee network the radio board also restarts by itself when it is
+cut off from the main C6 for three minutes.

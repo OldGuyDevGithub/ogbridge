@@ -11,7 +11,8 @@
  *   POST /networks – searches again first (about 3 s)
  *   POST /save    – persist WiFi credentials + peer IP to NVS, reboot
  *   POST /reset   – wipe NVS, reboot into AP setup mode
- *   GET  /logs    – plain-text log chunk  (?from=<byte-offset>)
+ *   GET  /logs    – plain-text log chunk  (?from=<byte-offset>), the header
+ *                   X-Log-Next holds the offset for the next request
  *   POST /debug   – toggle debug log level (?en=1 or ?en=0)
  *   GET  /ota     – version of the running firmware
  *   POST /ota     – firmware update (see ota.h)
@@ -35,6 +36,7 @@
 #include "udp_comm.h"
 #include "bridge_status.h"
 #include "ota.h"
+#include "radio_board.h"
 #include "radio_diag.h"
 #include "esp_http_server.h"
 #include "esp_app_desc.h"
@@ -225,9 +227,12 @@ static esp_err_t get_root(httpd_req_t *req)
               "<input type='checkbox' id='dbg' onchange='setDbg(this.checked)'>"
               " Debug"
             "</label>"
-            "<button class='btn sml' onclick='clearTerm()'>Clear</button>"
+            "<span><button class='btn sml' id='sv' onclick='save()'>Save as file</button> "
+            "<button class='btn sml' onclick='clearTerm()'>Clear</button></span>"
           "</div>"
           "<div id='term'></div>"
+          "<p class='hint'>For a question or a bug report: <b>Save as file</b> collects state and log. "
+            "It holds no password, and the names of the WiFi networks are replaced.</p>"
         "</div>"
         /* ── Firmware tab ── */
         "<div id='p2' class='pane'>"
@@ -238,10 +243,14 @@ static esp_err_t get_root(httpd_req_t *req)
                 "<td>%s</td></tr>"
             "<tr><td style='color:#9ca3af;padding:6px 0'>ESP-IDF</td>"
                 "<td>%s</td></tr>"
+            "<tr><td style='color:#9ca3af;padding:6px 0;vertical-align:top'>Radio board</td>"
+                "<td>%s</td></tr>"
           "</table>"
+          "<p class='hint warn'>%s</p>"
           "<hr style='border-color:#374151;margin:14px 0'>"
           "<p style='font-size:13px;color:#9ca3af;margin-bottom:10px'>"
-            "Upload a new <code style='color:#a3e635'>ogbridge.bin</code> to update the device over WiFi."
+            "Upload a new <code style='color:#a3e635'>ogbridge.bin</code> to update the device over WiFi. "
+            "The radio board gets its part after the restart."
           "</p>"
           "<div>"
             "<label>Firmware file</label>"
@@ -289,6 +298,11 @@ static esp_err_t get_root(httpd_req_t *req)
                 "<td style='padding:7px 0'>Not on Zigbee network &ndash; retrying every 5&thinsp;s</td>"
               "</tr>"
               "<tr style='border-bottom:1px solid #1f2937'>"
+                "<td style='padding:7px 0'><span class='sw blf' style='background:#ef4444'></span></td>"
+                "<td style='padding:7px 0;color:#9ca3af'>Fast blink &bull; 4&thinsp;Hz</td>"
+                "<td style='padding:7px 0'>The radio board does not answer &ndash; the line at the top tells what to check</td>"
+              "</tr>"
+              "<tr style='border-bottom:1px solid #1f2937'>"
                 "<td style='padding:7px 0'><span class='sw' style='background:#22c55e'></span></td>"
                 "<td style='padding:7px 0;color:#9ca3af'>Solid</td>"
                 "<td style='padding:7px 0'>WiFi + Zigbee up &ndash; tunnel ready</td>"
@@ -327,8 +341,8 @@ static esp_err_t get_root(httpd_req_t *req)
             "var r=await fetch('/logs?from='+off);"
             "if(!r.ok){dot(0);return;}"
             "var txt=await r.text();"
+            "off=+r.headers.get('X-Log-Next');"
             "if(!txt.length){dot(0);return;}"
-            "off+=txt.length;"
             "dot(1);"
             "var t=document.getElementById('term'),"
                 "d=document.getElementById('dbg').checked;"
@@ -360,6 +374,29 @@ static esp_err_t get_root(httpd_req_t *req)
           "x.send(f);"
         "}"
         "function clearTerm(){document.getElementById('term').textContent='';}"
+        /* ── Logging: everything for a bug report in one file ── */
+        "async function get(u){"
+          "try{var r=await fetch(u,{cache:'no-store'});"
+            "if(r.ok)return [await r.text(),+r.headers.get('X-Log-Next')];}catch(e){}"
+          "return ['(no answer)',0];"
+        "}"
+        "async function save(){"
+          "var b=$('sv'),t='OG Bridge, '+new Date().toISOString()+'\\n',w=[],o=0,i,s;b.disabled=true;"
+          "for(s of ['/ota','/status','/link','/radio'])t+='\\n== '+s+'\\n'+(await get(s))[0]+'\\n';"
+          "t+='\\n== /logs\\n';"
+          "for(i=0;i<8;i++){s=await get('/logs?from='+o);t+=s[0];o=s[1];if(!s[0]||!o)break;}"
+          "try{var n=JSON.parse((await get('/networks'))[0]);"
+            "w=[n.saved].concat(n.nets.map(function(x){return x.s;}));}catch(e){}"
+          /* Names of networks that only the log still knows */
+          "t.replace(/ auth \\d+  '(.*)'$|Connecting to '(.*)' \\(max/gm,function(a,x,y){w.push(x||y);});"
+          "w.filter(function(x,j){return x&&w.indexOf(x)==j;})"
+            ".sort(function(x,y){return y.length-x.length;})"
+            ".forEach(function(x,j){var q=x.length<3?\"'\":'';"
+              "t=t.split(q+x+q).join(q+'[WiFi '+(j+1)+']'+q);});"
+          "var a=document.createElement('a');"
+          "a.href=URL.createObjectURL(new Blob([t],{type:'text/plain'}));"
+          "a.download='ogbridge-log.txt';a.click();b.disabled=false;"
+        "}"
         /* ── Setup: networks ── */
         "var $=function(i){return document.getElementById(i);},N={nets:[],saved:''};"
         "function sig(d){return d>=-65?'good':d>=-75?'ok':d>=-84?'weak':'too weak';}"
@@ -425,7 +462,7 @@ static esp_err_t get_root(httpd_req_t *req)
         "}"
         "</script></body></html>";
 
-    size_t buf_size = sizeof(html_fmt) + sizeof(my_ip) + 2 * sizeof(peer_ip) + 128;
+    size_t buf_size = sizeof(html_fmt) + sizeof(my_ip) + 2 * sizeof(peer_ip) + 512;
     char *page = malloc(buf_size);
     if (!page) {
         httpd_resp_send_500(req);
@@ -437,7 +474,9 @@ static esp_err_t get_root(httpd_req_t *req)
              peer_ip,
              esp_app_get_description()->version,
              esp_app_get_elf_sha256_str(),
-             esp_get_idf_version());
+             esp_get_idf_version(),
+             radio_board_text()[0] ? radio_board_text() : "no answer yet",
+             radio_board_hint() ? radio_board_hint() : "");
 
     httpd_resp_set_type(req, "text/html; charset=utf-8");
     httpd_resp_send(req, page, HTTPD_RESP_USE_STRLEN);
@@ -619,7 +658,10 @@ static esp_err_t get_logs(httpd_req_t *req)
         httpd_resp_send_500(req);
         return ESP_FAIL;
     }
-    size_t n = log_sink_read(from, buf, LOG_CHUNK_MAX);
+    size_t n = log_sink_read(&from, buf, LOG_CHUNK_MAX);
+    char   next[12];
+    snprintf(next, sizeof(next), "%u", (unsigned)from);
+    httpd_resp_set_hdr(req, "X-Log-Next", next);
 
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -634,7 +676,7 @@ static esp_err_t get_logs(httpd_req_t *req)
 /* ------------------------------------------------------------------ */
 static esp_err_t get_status(httpd_req_t *req)
 {
-    char line[200];
+    char line[280];
     zigbee_status_t  zb;
     zb_vlink_stats_t vs;
     uint16_t         peer = 0xFFFE;
@@ -642,7 +684,10 @@ static esp_err_t get_status(httpd_req_t *req)
     zb_vlink_get_stats(&vs);
 
     int n;
-    if (!zigbee_get_status(&zb)) {
+    const char *problem = radio_board_problem();
+    if (problem) {
+        n = snprintf(line, sizeof(line), "No Zigbee: %s", problem);
+    } else if (!zigbee_get_status(&zb)) {
         n = snprintf(line, sizeof(line), "Zigbee: starting");
     } else if (!zb.joined) {
         n = snprintf(line, sizeof(line), "Zigbee: not joined");

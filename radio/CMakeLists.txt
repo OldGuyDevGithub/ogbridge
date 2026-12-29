@@ -1,7 +1,8 @@
 # Copyright (c) 2026 OldGuyDevelopment
 #
 # Zigbee radio firmware for the second chip (ESP32-H2 or ESP32-C6): the ESP-IDF
-# example ot_rcp, unchanged, with the settings in sdkconfig.defaults.  See README.md.
+# example ot_rcp, unchanged, with the settings in sdkconfig.defaults and what
+# components/bridge_radio hooks in.  See README.md.
 cmake_minimum_required(VERSION 3.16)
 
 set(OT_RCP "$ENV{IDF_PATH}/examples/openthread/ot_rcp")

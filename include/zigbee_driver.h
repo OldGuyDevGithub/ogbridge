@@ -24,6 +24,13 @@ typedef struct {
 /** Initialise the Zigbee router and start the stack task. */
 void zigbee_init(void);
 
+/** false while the stack starts, and as long as the radio board is missing. */
+bool zigbee_is_running(void);
+
+/** Takes the lock of the stack, release it with esp_zigbee_lock_release().
+ *  false: the stack does not run (yet).  Asking it for anything would crash. */
+bool zigbee_lock(void);
+
 /** Button action, safe from any task:
  *  not joined -> start network steering (join),
  *  joined     -> open the network for joining for 180 s. */

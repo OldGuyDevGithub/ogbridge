@@ -11,6 +11,8 @@ idf_component_register(
         "zigbee_driver.c"
         "zb_vlink.c"
         "radio_diag.c"
+        "radio_board.c"
+        "radio_line.c"
         "crash_note.c"
         "ota.c"
         "bridge_status.c"
@@ -64,3 +66,18 @@ target_link_libraries(${COMPONENT_LIB} INTERFACE
 
 # External radio: the channel of received frames, needed to join (rcp_rx_channel.c)
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=ezb_plat_radio_receive")
+
+# The firmware of the radio board is part of this one, for both kinds of board (radio_board.c).
+# Build it first, see "Build and flash" in radio/README.md.
+idf_build_get_property(project_dir PROJECT_DIR)
+foreach(chip esp32h2 esp32c6)
+    set(image "${project_dir}/radio/build/${chip}/ogbridge_radio.bin")
+    if(EXISTS "${image}")
+        configure_file("${image}" "${CMAKE_CURRENT_BINARY_DIR}/radio_${chip}.bin" COPYONLY)
+        target_add_binary_data(${COMPONENT_LIB} "${CMAKE_CURRENT_BINARY_DIR}/radio_${chip}.bin" BINARY)
+        string(TOUPPER ${chip} name)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE RADIO_IMAGE_${name}=1)
+    else()
+        message(WARNING "No firmware for a radio board with ${chip}: it will not be updated over WiFi")
+    endif()
+endforeach()

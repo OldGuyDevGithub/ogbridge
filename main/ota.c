@@ -5,6 +5,7 @@
  */
 
 #include "ota.h"
+#include "radio_board.h"
 #include "wifi.h"
 #include "zigbee_driver.h"
 #include "esp_app_desc.h"
@@ -139,6 +140,7 @@ esp_err_t ota_upload_handler(httpd_req_t *req)
         return refuse(req, "400 Bad Request", fail);
     }
 
+    radio_board_try_again();
     ESP_LOGI(TAG, "Update written to %s in %d s, restarting", part->label,
              (int)((esp_timer_get_time() - t0) / 1000000));
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
@@ -164,11 +166,12 @@ esp_err_t ota_info_handler(httpd_req_t *req)
 {
     /* The id is the start of the SHA-256 of ogbridge.elf, the only thing that
      * differs between two builds of the same commit. */
-    char id[9], line[128];
+    char id[9], line[128 + 128];
     esp_app_get_elf_sha256(id, sizeof(id));
-    snprintf(line, sizeof(line), "version=%s id=%s partition=%s %s\n",
+    snprintf(line, sizeof(line), "version=%s id=%s partition=%s %s\nradio=%s\n",
              esp_app_get_description()->version, id, esp_ota_get_running_partition()->label,
-             running_state() == ESP_OTA_IMG_PENDING_VERIFY ? "on probation" : "confirmed");
+             running_state() == ESP_OTA_IMG_PENDING_VERIFY ? "on probation" : "confirmed",
+             radio_board_text());
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_hdr(req, "Connection", "close");

@@ -413,6 +413,9 @@ static void udp_rx_task(void *pv)
                 ESP_LOGW(TAG, "Malformed FRAME_SEQ (%d B)", len);
                 break;
             }
+            /* Not confirmed, so the peer repeats it, and drops the link if we
+             * have no Zigbee for longer. */
+            if (!zigbee_is_running()) break;
             if (!accept_seq(buf)) break;
             led_status_flash();
             zb_vlink_rx(&buf[SEQ_HDR_LEN], n);
