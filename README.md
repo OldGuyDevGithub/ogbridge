@@ -65,7 +65,9 @@ There is a printable snap case for the two boards on a 5 × 7 cm perfboard in [c
 
 Requires [ESP-IDF v5.4+](https://docs.espressif.com/projects/esp-idf/en/stable/esp32c6/get-started/) (tested with 5.4; esp-zigbee-lib 2.1.1 targets 5.5.x).
 
-**Without a build environment:** the [website](https://ogbridge.oldguydevelopment.com/en/firmware.html) installs both boards from the browser. `tools/release.py` puts a new version there, the number is in `version.txt`.
+**Without a build environment:** the [website](https://ogbridge.oldguydevelopment.com/en/firmware.html) installs both boards from the browser. It always offers the [latest release](https://github.com/OldGuyDevGithub/ogbridge/releases/latest).
+
+**New version:** put the number in `version.txt`, commit, push the tag `v<number>`. GitHub builds all boards and creates a pre-release. Test it, then mark it as the latest release, and the website takes it over within three hours.
 
 First flash the radio firmware to the radio board, see [radio/](radio/README.md). Then connect the USB cable to the main C6:
 
@@ -185,7 +187,8 @@ ogbridge/
 ├── radio/              – Zigbee radio firmware for the second chip (ESP32-H2 or ESP32-C6)
 ├── case/               – 3D-printed case
 ├── docs/               – wiring pictures and the script that draws them
-├── tools/release.py    – puts a build on the website
+├── tools/release.py    – collects the files of a release, runs on GitHub for every version tag
+├── tools/case_files.py – puts the case files on the website
 ├── version.txt         – version of both firmwares
 ├── z2m_converter/      – picture and German names for Zigbee2MQTT (optional)
 ├── zha_quirk/          – icons and units for ZHA (optional, test: tools/test_zha_quirk.py)

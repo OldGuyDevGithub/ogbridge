@@ -1,0 +1,76 @@
+# Copyright (c) 2026 OldGuyDevelopment
+# Builds the firmware of all boards on GitHub when a version tag arrives, and puts it into a release:
+#   git tag v0.10.3 && git push origin v0.10.3        (same number as in version.txt)
+# The release starts as a pre-release. After a test on real boards, mark it as the latest one, on GitHub or with
+#   gh release edit v0.10.3 --prerelease=false --latest
+# The website takes the latest release by itself.
+# Started by hand, this only builds. The files are then in the artifact of the run.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must be the number in version.txt
+        if: github.ref_type == 'tag'
+        run: |
+          if [ "$GITHUB_REF_NAME" != "v$(cat version.txt)" ]; then echo "::error::version.txt says $(cat version.txt)"; exit 1; fi
+      - name: Tests on the PC
+        run: |
+          for t in tools/test_*.c; do
+            gcc -Wall -Wextra -Werror -fsanitize=address,undefined -Iinclude "$t" "main/${t#tools/test_}" -o /tmp/t && /tmp/t || exit 1
+          done
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.4
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          git config --global --add safe.directory '*'
+          . "$IDF_PATH/export.sh" >/dev/null
+          b() { idf.py -C "$1" -B "$PWD/build/$3" -D SDKCONFIG="$PWD/build/$3/sdkconfig" -D IDF_TARGET="$2" build; }
+          b . esp32c6 c6
+          b radio esp32h2 h2
+          b radio esp32c6 r6
+          python tools/release.py build/c6 build/h2 build/r6 out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: out
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: firmware
+          path: out
+      - name: Pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: |
+            **Install or update in the browser:** https://ogbridge.oldguydevelopment.com/en/firmware.html
+
+            **Update over WiFi:** upload `ogbridge-c6.bin` in the web UI of the box, tab Firmware. The other files are for the installer.
+        run: gh release create "$GITHUB_REF_NAME" out/* --verify-tag --prerelease --title "OG Bridge ${GITHUB_REF_NAME#v}" --notes "$NOTES"

@@ -1,25 +1,24 @@
 # Copyright (c) 2026 OldGuyDevelopment
-"""Puts a finished build and the case files on the website, for the installer in the browser and for download.
+"""Collects the files of a release from three finished builds: firmware, manifests for the installer, checksums and licenses.
 
+GitHub does this for every version tag, see .github/workflows/release.yml. By hand:
   1. Set the version in version.txt.
   2. Build the main firmware and the radio for both chips in fresh folders, so that no local setting gets in:
        idf.py -B <c6> -D SDKCONFIG=<c6>/sdkconfig -D IDF_TARGET=esp32c6 build                 (main folder)
        idf.py -B <h2> -D SDKCONFIG=<h2>/sdkconfig -D IDF_TARGET=esp32h2 build                 (folder radio)
        idf.py -B <r6> -D SDKCONFIG=<r6>/sdkconfig -D IDF_TARGET=esp32c6 build                 (folder radio)
-  3. python tools/release.py <c6> <h2> <r6> <folder of ogbridge-website> [date, e.g. 2026-12-26]
+  3. python tools/release.py <c6> <h2> <r6> <new folder for the files>
 
 Needs IDF_PATH for the license texts. Stops if a build has another version or still contains a path of this computer.
 """
-import datetime, hashlib, json, os, re, struct, sys, zipfile
+import hashlib, json, os, re, struct, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-C6, H2, R6, WEB = map(Path, sys.argv[1:5])
-DAY = datetime.date.fromisoformat(sys.argv[5]) if len(sys.argv) > 5 else datetime.date.today()
+C6, H2, R6, FW = map(Path, sys.argv[1:5])
 VERSION = (ROOT / 'version.txt').read_text().strip()
 IDF = Path(os.environ['IDF_PATH'])
-FW, DL = WEB / 'firmware', WEB / 'downloads'
-FW.mkdir(exist_ok=True); DL.mkdir(exist_ok=True)
+FW.mkdir(parents=True)
 
 # ---- firmware -----------------------------------------------------------------
 APP = {'c6': 'ogbridge', 'h2': 'ogbridge_radio', 'radio-c6': 'ogbridge_radio'}            # name of the project = name of the file
@@ -61,21 +60,4 @@ for name, file in LIB:
     text = file.read_text(encoding='utf-8', errors='replace').strip(); key = re.sub(r'\s+', '', text)
     out += ['', '=' * 78, name, '=' * 78, '', f'Same text as for {seen[key]}.' if key in seen else text]; seen.setdefault(key, name)
 (FW / 'LICENSES.txt').write_text('\n'.join(out) + '\n', encoding='utf-8', newline='\n')
-
-# ---- case -------------------------------------------------------------------------
-case = ROOT / 'case'
-for name, file in (('base', 'c6_h2_case_base'), ('lid', 'c6_h2_case_lid'), ('lid-c6', 'c6_c6_case_lid')): (DL / f'ogbridge-case-{name}.stl').write_bytes((case / f'ogbridge_{file}.stl').read_bytes())
-with zipfile.ZipFile(DL / 'ogbridge-case.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-    for name in ('README.md', 'preview_c6_h2.png', 'preview.png', 'ogbridge_c6_h2_case.scad', 'ogbridge_logo.scad', 'oldguydev_logo.scad', 'ogbridge_c6_h2_case_base.stl', 'ogbridge_c6_h2_case_lid.stl', 'ogbridge_c6_c6_case_lid.stl'):
-        info = zipfile.ZipInfo('ogbridge-case/' + name, (2026, 1, 1, 0, 0, 0)); info.compress_type = zipfile.ZIP_DEFLATED      # same files, same zip
-        z.writestr(info, (case / name).read_bytes())
-
-# ---- version and date in the pages ---------------------------------------------------
-MONTH = {'de': 'Januar Februar März April Mai Juni Juli August September Oktober November Dezember'.split(), 'en': 'January February March April May June July August September October November December'.split()}
-n = 0
-for page in [*WEB.glob('*.html'), *WEB.glob('en/*.html')]:
-    lang = 'en' if page.parent.name == 'en' else 'de'; old = page.read_text(encoding='utf-8')
-    day = f'{DAY.day}{"." if lang == "de" else ""} {MONTH[lang][DAY.month - 1]} {DAY.year}'
-    new, a = re.subn(r'(<b class="version">)[^<]*', lambda m: m[1] + VERSION, old); new, b = re.subn(r'(<span class="date">)[^<]*', lambda m: m[1] + day, new); n += a + b
-    if new != old: page.write_text(new, encoding='utf-8', newline='\n')
-print(f'OG Bridge {VERSION}, {DAY}: {len(sums)} firmware files, {n} places in the pages')
+print(f'OG Bridge {VERSION}: {len(sums)} firmware files in {FW}')
